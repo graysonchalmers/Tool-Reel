@@ -1,4 +1,4 @@
-# reel
+# Tool-Reel (`reel`)
 
 **Video game trailers as code.** Write a small `.rx.js` file of shots, title cards and transitions;
 reel cuts them to the music's beat, moves a camera over every shot, mixes music and sfx, and renders
