@@ -400,7 +400,7 @@ test("every button and form control in the viewer explains itself with a title",
   const bad: string[] = [];
   for (const src of [html, js]) for (const m of src.matchAll(/<(button|input|select|textarea)\b[^>]*>/g)) {
     const tag = m[0];
-    if (/type="hidden"/.test(tag) || /\btitle=/.test(tag)) continue;
+    if (/type="hidden"/.test(tag) || /\btitle="[^"]*[A-Za-z$][^"]*"/.test(tag)) continue;   // an empty title="" is no tooltip
     // a control inside a <label title=...> is explained by its label
     const before = src.slice(Math.max(0, m.index! - 300), m.index);
     const lab = before.lastIndexOf("<label"), close = before.lastIndexOf("</label>");
@@ -409,6 +409,14 @@ test("every button and form control in the viewer explains itself with a title",
   }
   // buttons made with createElement must get a .title before they are added
   for (const m of js.matchAll(/const (\w+) = document\.createElement\("button"\)/g)) if (!new RegExp(`${m[1]}\\.title\\s*=`).test(js)) bad.push(`createElement button ${m[1]}`);
+  // tabs, grips, thumbnails-as-buttons: anything with role/class that acts as a control
+  for (const src of [html, js]) for (const m of src.matchAll(/<(?:span|div|figure|li)\b[^>]*\b(?:role="(?:tab|button|menuitem)"|class="(?:grip|tab)\b)[^>]*>/g)) if (!/\btitle="[^"]*\w/.test(m[0])) bad.push(m[0].slice(0, 80));
+  // context-menu items are [label, tooltip, action]: every one needs tooltip text
+  const menu = js.slice(js.indexOf("function openMenu"), js.indexOf("function openMenu") + 4000);
+  for (const m of menu.matchAll(/^\s*\[(?:"[^"]*"|`[^`]*`|c\.badge[^,]*),\s*(""|``|undefined|null)/gm)) bad.push("menu item without tooltip: " + m[0].trim());
+  assert.ok((menu.match(/^\s*\[(?:"|c\.badge)/gm) ?? []).length >= 8, "menu items are found");
+  // the custom tooltip layer is wired: titles become data-tip and show on hover, focus and long-press
+  for (const w of ["pointerover", "focusin", "lpTimer", "data-tip", "#tip"]) if (!(js + html).includes(w.replace("data-tip", "dataset.tip")) && !(js + html).includes(w)) bad.push("tooltip layer missing " + w);
   assert.deepEqual(bad, [], "controls without a tooltip");
 });
 

@@ -341,7 +341,7 @@ export function serve(file: string, opts: ServeOptions = {}): Promise<{ url: str
         reply(202, { ok: true });
       } else if (url.pathname === "/api/media") {
         res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-        res.end(JSON.stringify(listMedia().map(({ name, dir }) => ({ name, dir, audio: AUDIO_RE.test(name) }))));
+        res.end(JSON.stringify(listMedia().map(({ name, dir, path }) => { const audio = AUDIO_RE.test(name); return { name, dir, audio, ...(audio ? { dur: srcDur(path) } : {}) }; })));
       } else if (url.pathname === "/api/thumb") {
         // A small still from a media file for the picker (first frame, 1 s in for video).
         const f = listMedia().find((m) => m.name === url.searchParams.get("f") && m.dir === url.searchParams.get("d"));
