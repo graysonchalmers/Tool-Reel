@@ -7,6 +7,15 @@ import { createServer, type ServerResponse } from "node:http";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// version identity for the About popover: package.json version + git SHA and commit date of the checkout
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const git = (...a: string[]) => { try { return spawnSync("git", ["-C", ROOT, ...a], { encoding: "utf8" }).stdout.trim(); } catch { return ""; } };
+const BUILD = {
+  version: (() => { try { return JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version as string; } catch { return "0.0.0"; } })(),
+  sha: git("rev-parse", "--short", "HEAD") || "dev",
+  built: git("log", "-1", "--format=%cs") || "unknown",
+};
+
 // ffmpeg single-frame grabs for the trim filmstrip: at most 4 at a time, never blocking the event loop
 const frameCache = new Map<string, Promise<Buffer | undefined>>();
 let grabbing = 0;
@@ -242,7 +251,8 @@ export function serve(file: string, opts: ServeOptions = {}): Promise<{ url: str
       if (url.pathname === "/" || url.pathname === "/app.js") {
         const js = url.pathname === "/app.js";
         res.writeHead(200, { "content-type": js ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8" });
-        res.end(readFileSync(join(viewerDir, js ? "app.js" : "index.html")));
+        const body = readFileSync(join(viewerDir, js ? "app.js" : "index.html"));
+        res.end(js ? body : body.toString().replaceAll("__REEL_VERSION__", BUILD.version).replaceAll("__REEL_SHA__", BUILD.sha).replaceAll("__REEL_BUILT__", BUILD.built));
       } else if (url.pathname === "/events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
         res.write(`event: build\ndata: ${JSON.stringify(state)}\n\n`);

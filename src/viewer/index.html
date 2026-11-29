@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>reel live</title>
+<title>Reel·g · Editor</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#161616">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -225,22 +225,49 @@
   header button.off svg.g { opacity: .4; }
   #stage:fullscreen { border-radius: 0; } #stage:-webkit-full-screen { border-radius: 0; }
 
+  /* product wrapper */
+  .logo { background: none; border: 0; padding: 0 4px; min-width: 0; font: 700 15px var(--mono); letter-spacing: .5px; color: var(--text); }
+  .logo .mid, #aboutpop .mid { color: var(--accent); }
+  #aboutpop, #keysheet { position: fixed; z-index: 40; display: none; background: #262626; border: 1px solid #444; border-radius: 12px; box-shadow: 0 14px 40px #000c; padding: 14px 16px; font: 12px/1.5 system-ui, sans-serif; }
+  #aboutpop { top: 52px; left: 10px; width: 320px; } #aboutpop.open, #keysheet.open { display: block; }
+  #aboutpop p { margin: 8px 0 0; color: #cfcfcf; } #aboutpop code { font: 11px var(--mono); }
+  .ab-h { display: flex; align-items: baseline; gap: 10px; font: 700 15px var(--mono); } .ab-v { font: 600 11px var(--mono); color: var(--dim); }
+  #keysheet { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px)); }
+  #keysheet dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+  #keysheet dt { font: 600 11px var(--mono); color: var(--text); } #keysheet dd { margin: 0; color: #bdbdbd; }
+  /* states: loading, rendering, errors, empty */
+  #proxy.busy::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  #stage.loading::after { content: "loading the edit…"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); font: 12px var(--mono); }
+  #err { padding-left: 38px; position: relative; }
+  #err::before { content: "!"; position: absolute; left: 12px; top: 9px; width: 18px; height: 18px; border-radius: 50%; background: var(--bad); color: #161616; font: 700 12px/18px var(--mono); text-align: center; }
+  .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px 12px; border: 1px dashed var(--line); border-radius: 10px; color: var(--dim); text-align: center; }
+  svg.g { width: 16px; height: 16px; flex: none; }
+  .empty svg.g { width: 28px; height: 28px; }
+  /* inspector: collapsible sections */
+  #insp .sec > h3 { cursor: pointer; user-select: none; }
+  #insp .sec > h3 .chev { margin-left: auto; transition: transform .15s; }
+  #insp .sec.shut > h3 .chev { transform: rotate(-90deg); }
+  #insp .sec.shut > :not(h3) { display: none; }
+  svg.g[data-g=fit] { --g: #b4b4d9; } svg.g[data-g=motion] { --g: #9ecfe0; }
+
 </style>
 </head>
 <body>
 <header>
-  <span class="logo" title="reel live viewer: edits save to the .otio master and re-render">reel</span>
+  <button class="logo" id="about" title="Reel·g: trailers as code. Tap for version, build and shortcuts">Reel<span class="mid">·</span>g</button>
   <div id="list" title="Trailers in this file: tap one to open it"></div>
   <span class="file" id="file" title="The served file, its build version and build time"></span>
   <span class="grow"></span>
   <button id="tbin" data-g="panelL" title="Show or hide the media bin on the left ( [ key )">media bin</button><button id="tside" data-g="panelR" title="Show or hide the clips panel on the right ( ] key )">side panel</button>
   <span class="pill" id="proxy" title="Preview video: renders in the background after each change; exact stills show meanwhile">proxy</span>
+  <button id="keysbtn" data-g="help" title="Keyboard shortcuts (?)">shortcuts</button>
   <span class="pill" id="status" title="Build status of the trailer file">…</span>
 </header>
 <aside id="bin"></aside>
 <section id="stagewrap">
   <div id="err"></div>
-  <div id="stage" class="still" title="Preview: the proxy video plays with sound; exact composed stills show while it renders or when stepping"><video id="vid" preload="auto" playsinline></video><img id="still" alt=""><div id="rchip" title="Background work on the preview: your edit is saving, or the preview video is re-rendering"></div></div>
+  <div id="stage" class="still loading" title="Preview: the proxy video plays with sound; exact composed stills show while it renders or when stepping"><video id="vid" preload="auto" playsinline></video><img id="still" alt=""><div id="rchip" title="Background work on the preview: your edit is saving, or the preview video is re-rendering"></div></div>
 </section>
 <section id="tlwrap">
   <div id="bar">
@@ -252,10 +279,11 @@
     <button id="addbtn" data-g="addclip" title="Add a clip from the media folders: search, preview, then insert">add clip</button>
     <button id="zoomout" data-g="zoomout" title="Zoom the timeline out (Ctrl-wheel or pinch also zoom)">zoom out</button>
     <button id="zoomin" data-g="zoomin" title="Zoom the timeline in (Ctrl-wheel or pinch also zoom)">zoom in</button>
+    <button id="zoomfit" data-g="fit" title="Fit the whole edit in the timeline (0)">fit</button>
     <button id="renderfull" data-g="render" title="Render the full-resolution MP4 on the server (one at a time) and publish it to the gallery">render full</button>
     <span id="fullinfo" class="hint"></span>
     <span class="grow"></span>
-    <span class="hint keys">J/K/L shuttle · F full screen · [ ] panels · I/O trim · Del · Alt-↑↓ move · drag clips to reorder, edges to trim · right-click for more</span>
+    <span class="hint keys" title="Press ? for every keyboard shortcut">? shortcuts · right-click a clip for more</span>
   </div>
   <canvas id="tl" title="Timeline. Drag a clip to reorder it, drag its edges to trim (snaps to beats and cuts). Right-click or long-press a clip for trim, duplicate, split, delete. Click the ruler or waveform to scrub; Shift-drag there to mark a note. Ctrl-wheel or pinch to zoom."></canvas>
   <div id="clip"></div>
@@ -297,6 +325,14 @@
     <div id="picker"></div>
   </div>
 </div>
+<div id="aboutpop" role="dialog" aria-label="About Reel·g" title="About Reel·g"><div class="ab-h"><b>Reel<span class="mid">·</span>g</b><span class="ab-v" id="ver" title="Version (build date and git SHA)">v__REEL_VERSION__</span></div>
+  <p>Video game trailers as code: a <code>.rx.js</code> script builds an OTIO edit, this editor trims and reorders it live, and the server renders the MP4.</p>
+  <p class="hint">Build __REEL_BUILT__ · __REEL_SHA__ · Stealth</p></div>
+<div id="keysheet" role="dialog" aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><h3>keyboard shortcuts<span class="grow"></span><button id="keysx" data-g="close" title="Close the shortcut sheet (Esc)">close</button></h3>
+  <dl><dt>Space / K</dt><dd>play or pause</dd><dt>J / L</dt><dd>play backward / forward, again for faster</dd><dt>F</dt><dd>full-screen playback</dd>
+  <dt>[ / ]</dt><dd>hide or show the media bin / side panel</dd><dt>I / O</dt><dd>trim the selected clip's in / out to the playhead</dd>
+  <dt>Alt-↑ / Alt-↓</dt><dd>move the selected clip</dd><dt>Delete</dt><dd>delete the selected clip</dd><dt>Ctrl/Cmd-Z</dt><dd>undo (Shift for redo)</dd>
+  <dt>Ctrl-wheel / pinch</dt><dd>zoom the timeline</dd><dt>?</dt><dd>this sheet</dd></dl></div>
 <div id="toast" role="status"><span class="msg" id="toastmsg"></span><button id="toastundo" class="primary" title="Undo this edit">undo</button><button id="toastredo" title="Redo the edit you undid">redo</button><button id="toastx" data-g="close" title="Dismiss">close</button></div>
 <script src="/app.js"></script>
 </body>

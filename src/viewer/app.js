@@ -36,6 +36,10 @@ const GLYPH = {
   panelL: '<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><path d="M6.5 3v10"/>',
   panelR: '<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><path d="M9.5 3v10"/>',
   full: '<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>',
+  help: '<circle cx="8" cy="8" r="5.5"/><path d="M6.4 6.4a1.7 1.7 0 1 1 2.4 1.5c-.5.3-.8.6-.8 1.2M8 11h.01"/>',
+  fit: '<path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3"/><path d="M5.5 8h5M5.5 8l1.5-1.5M5.5 8l1.5 1.5M10.5 8 9 6.5M10.5 8 9 9.5"/>',
+  motion: '<rect x="2.5" y="4" width="8" height="8" rx="1"/><path d="m10.5 6.5 3-1.5v6l-3-1.5"/>',
+  chev: '<path d="m4.5 6 3.5 3.5L11.5 6"/>',
   badge: '<path d="M2.5 11.5a5.5 5.5 0 0 1 11 0"/><path d="m8 11.5 2.5-3"/>',
 };
 const ico = (g) => `<svg class="g" data-g="${g}" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${GLYPH[g]}</svg>`;
@@ -141,6 +145,8 @@ function zoomAt(f, px) {
 }
 $("zoomin").onclick = () => zoomAt(1.6);
 $("zoomout").onclick = () => zoomAt(1 / 1.6);
+function zoomFit() { zoom = 1; view0 = 0; clampView(); draw(); }
+$("zoomfit").onclick = zoomFit;
 // Keep the playhead in view while playing.
 function follow() {
   if (zoom === 1) return;
@@ -212,11 +218,12 @@ function draw() {
     if (c.inDur) { g.fillStyle = "rgba(255,255,255,0.55)"; g.beginPath(); g.moveTo(x0, CY + ch); g.lineTo(x0 + Math.min(x1 - x0, c.inDur * pps()), CY + ch); g.lineTo(x0, CY + ch - 10); g.fill(); }
     if (c.in !== "cut" && x1 - x0 > 60) { const lbl = `${c.in} ${c.inDur.toFixed(2)}`; g.fillStyle = "rgba(0,0,0,0.6)"; g.fillRect(x0, CY + ch - 15, g.measureText(lbl).width + 16, 15); g.fillStyle = "#d8d8d8"; g.fillText(lbl, x0 + 12, CY + ch - 4); }
     if (c.badge && x1 - x0 > 40) { const bw = g.measureText(c.badge).width + 8; g.fillStyle = "#2a2a2a"; g.fillRect(x1 - bw - 3, CY + ch - 17, bw, 14); g.fillStyle = "#ffffff"; g.fillText(c.badge, x1 - bw + 1, CY + ch - 6); }
+    g.fillStyle = c.kind === "title" ? "#c9a3e0" : "#8fb4d9"; g.fillRect(x0, CY, x1 - x0, 3);   // type stripe: title purple, shot blue
     g.fillStyle = "#f0f0f0"; if (x1 - x0 > 18) g.fillText(x1 - x0 > 70 ? `${c.n} ${c.text}`.slice(0, Math.floor((x1 - x0 - 6) / 7)) : String(c.n), x0 + 4, CY + 12);
     g.restore();
     const isSel = selN === c.n;
     block(x0, x1, CY, ch, 5); g.strokeStyle = isSel ? "#ffb454" : "#4a4a4a"; g.lineWidth = isSel ? 2 : 1; g.stroke(); g.lineWidth = 1;
-    if (isSel && x1 - x0 > 24) { g.fillStyle = "#ffb454"; g.fillRect(x0 + 2, CY + ch / 2 - 9, 3, 18); g.fillRect(x1 - 5, CY + ch / 2 - 9, 3, 18); }
+    if (isSel && x1 - x0 > 24) { g.fillStyle = "#ffb454"; for (const hx of [x0 + 1, x1 - 7]) { block(hx, hx + 6, CY + ch / 2 - 14, 28, 3); g.fill(); } g.fillStyle = "#161616"; g.fillRect(x0 + 3.5, CY + ch / 2 - 6, 1, 12); g.fillRect(x1 - 4.5, CY + ch / 2 - 6, 1, 12); }
     g.restore();
     if (drag?.kind === "trim" && drag.c.n === c.n) { g.fillStyle = "#ffb454"; g.fillText(`${(s1 - s0).toFixed(2)}s`, Math.max(4, x0 + 4), CY + ch - 6); }
   }
@@ -252,7 +259,7 @@ function draw() {
   if (zoom > 1) { const sw = w - PAD * 2; g.fillStyle = "#555"; g.fillRect(PAD + (view0 / tr.dur) * sw, h - 3, sw / zoom, 3); }
   const c = clipAtT(tr, t);
   if (c && c.n !== lastClip) { lastClip = c.n; renderClips(); }
-  if (c) $("clip").textContent = `#${c.n}  ${c.start.toFixed(2)}–${(c.start + c.dur).toFixed(2)}s  ${c.in !== "cut" ? c.in + " " + c.inDur + "s · " : ""}${c.text}  ${c.loc ?? ""}`;
+  if (c) $("clip").textContent = `#${c.n}  ${c.start.toFixed(2)}–${(c.start + c.dur).toFixed(2)}s  ${c.in !== "cut" ? c.in + " " + (+c.inDur).toFixed(2) + "s · " : ""}${c.text}  ${c.loc ?? ""}`;
 }
 // Where clip slot `to` (1-based, after removing the dragged clip) starts, for the drop marker.
 function slotTime(to) {
@@ -276,7 +283,7 @@ function hit(x, y, touch) {
   if (y < CY - 2 || y > CY + CH() + 2) return;
   const c = tr.clips.find((c) => x >= xOf(c.start) && x < xOf(c.start + c.dur));
   if (!c) return;
-  const x0 = xOf(c.start), x1 = xOf(c.start + c.dur), e = Math.min(touch ? 16 : 7, (x1 - x0) / 3);
+  const x0 = xOf(c.start), x1 = xOf(c.start + c.dur), e = Math.min(touch ? 20 : 10, (x1 - x0) / 3);
   return { c, edge: x - x0 < e ? "left" : x1 - x < e ? "right" : null };
 }
 cv.addEventListener("pointerdown", (e) => {
@@ -777,7 +784,8 @@ function renderPicker() {
     fig.ondragstart = (e) => e.preventDefault();   // no native image drag: it swallows pointermove
     pk.appendChild(fig);
   }
-  if (!addPick) $("pickhint").textContent = !state?.editable ? "Read only: serve the .otio file to add clips." : list.length ? "Tap a file to preview it, then insert." : mediaFiles.length ? "No file matches the search." : "No media files found next to the edit.";
+  if (!addPick) $("pickhint").textContent = !state?.editable ? "Read only: serve the .otio file to add clips." : list.length ? "Tap a file to preview it, then insert." : mediaFiles.length ? "No file matches the search." : "";
+  if (!addPick && state?.editable && !mediaFiles.length) $("pickhint").innerHTML = `<div class="empty">${ico("upload")}<b>No media yet</b>Drop video, images or audio anywhere on the page, or use upload.</div>`;
 }
 $("addq").oninput = () => renderPicker();
 function preview() {
@@ -916,10 +924,23 @@ const TRANS = [["cut", "Hard cut, no blend"], ["fade", "Cross-fade from the prev
 const FIRST_OK = ["cut", "flash", "dip", "slide", "zoom"];
 const TDEF = { cut: 0, fade: 0.5, dip: 0.6, flash: 0.25, wipe: 0.4, slide: 0.4, zoom: 0.5 };
 let draftTrans; // { n, type, version } picked but not applied yet
+function foldSections(box) {
+  const G2 = { "title": "title", "transition in": "transition", "camera motion": "motion", "speed badge": "badge" };
+  for (const sec of box.querySelectorAll(".sec")) {
+    const hd = sec.querySelector(":scope > h3"); if (!hd) continue;
+    const name = hd.textContent.trim(), key = "reel.fold." + name;
+    hd.insertAdjacentHTML("afterbegin", G2[name] ? ico(G2[name]) : "");
+    hd.insertAdjacentHTML("beforeend", `<span class="chev">${ico("chev")}</span>`);
+    hd.title = `${name}: tap to fold or unfold this section`;
+    let shut = ""; try { shut = localStorage.getItem(key); } catch {}
+    sec.classList.toggle("shut", !!shut);
+    hd.onclick = () => { const s = sec.classList.toggle("shut"); try { localStorage.setItem(key, s ? "1" : ""); } catch {} };
+  }
+}
 function openInspector(n) { selN = n; showTab("clip"); openSheet(); renderClips(); draw(); }
 function renderInspector() {
   const box = $("insp"), tr = cur(), c = selected();
-  if (!tr || tr.error || !c) { box.innerHTML = `<div class="hint">Select a clip on the timeline.</div>`; return; }
+  if (!tr || tr.error || !c) { box.innerHTML = `<div class="empty">${ico("sliders")}<b>No clip selected</b>Tap a clip on the timeline or in the clip list to edit its title, transition, motion and badge.</div>`; return; }
   if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT" && box.dataset.key === `${c.n}|${state.version}`) return;
   box.dataset.key = `${c.n}|${state.version}`;
   const ro = !state.editable ? "disabled" : "";
@@ -948,7 +969,7 @@ function renderInspector() {
     [["", "off", "No badge"], ["1x", "1x", "Show a 1x badge in the top-right corner"], ["10x", "10x", "Show a 10x badge in the top-right corner (sped-up footage)"]]
       .map(([v, l, tip]) => `<button data-b="${v}" class="${(c.badge ?? "") === v ? "on" : ""}" title="${tip}" ${ro}>${l}</button>`).join("") + `</div>
     <div class="hint">A grey plate with white text, drawn over the clip in the render.</div></div>`;
-  box.innerHTML = h;
+  box.innerHTML = h; foldSections(box);
   wireSteppers(box);
   if (c.kind === "title") $("it-apply").onclick = () => {
     const body = { op: "title", n: c.n, dur: Number($("it-dur").value) };
@@ -1061,7 +1082,7 @@ function update() {
   renderClips();
   const tr = cur(), err = state?.error ?? tr?.error;
   $("err").style.display = err ? "block" : "none";
-  $("err").textContent = err?.message ?? "";
+  $("err").textContent = err ? "Build error: " + (err.message ?? err) + "\nFix the trailer file and save; the editor reloads by itself." : "";
   if (!tr) return;
   document.body.style.setProperty("--ar", `${tr.w} / ${tr.h}`);
   document.body.classList.toggle("nomusic", !tr.music);
@@ -1069,7 +1090,8 @@ function update() {
   if (selN > tr.clips.length) selN = 0;
   const p = tr.proxy;
   $("proxy").textContent = p.state === "rendering" ? `proxy ${Math.round(p.progress * 100)}%` : p.state === "ready" ? "proxy ready" : p.state === "failed" ? "proxy failed" : "proxy …";
-  $("proxy").className = "pill " + (p.state === "failed" ? "bad" : "");
+  $("proxy").className = "pill " + (p.state === "failed" ? "bad" : p.state === "ready" ? "" : "busy");
+  $("stage").classList.remove("loading");
   if (p.state === "failed" && p.error && !err) { $("err").style.display = "block"; $("err").textContent = p.error; }
   const k = `${tr.name}|${p.version}`;
   if (p.state === "ready" && proxyKey !== k) {
@@ -1187,4 +1209,16 @@ addEventListener("keydown", (e) => {
   if (e.key === "f" || e.key === "F") { e.preventDefault(); fullScreen(); }
   else if (e.key === "[") panel("nobin");
   else if (e.key === "]") panel("noside");
+});
+
+// ---------------------------------------------------------------- About popover + shortcut sheet
+const pop = (id, on) => $(id).classList.toggle("open", on);
+$("about").onclick = (e) => { e.stopPropagation(); pop("aboutpop", !$("aboutpop").classList.contains("open")); };
+$("keysbtn").onclick = () => pop("keysheet", true); $("keysx").onclick = () => pop("keysheet", false);
+addEventListener("pointerdown", (e) => { if (!$("aboutpop").contains(e.target) && e.target !== $("about")) pop("aboutpop", false); });
+addEventListener("keydown", (e) => {
+  if (/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey) return;
+  if (e.key === "?") pop("keysheet", !$("keysheet").classList.contains("open"));
+  else if (e.key === "Escape") { pop("keysheet", false); pop("aboutpop", false); }
+  else if (e.key === "0") zoomFit();
 });
