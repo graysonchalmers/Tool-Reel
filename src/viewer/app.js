@@ -54,6 +54,26 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const cur = () => state?.trailers.find((x) => x.name === sel);
 const ready = () => cur()?.proxy.state === "ready";
 const clipAtT = (tr, s) => tr && [...tr.clips].reverse().find((c) => c.start <= s + 1e-6);
+// Selection follows the clip, not its number: every edit remaps selN the way the op moves clips,
+// and selKey (the clip's identity: kind, text, source in-point) re-finds it after undo/redo or a rebuild.
+let selKey;
+const clipKey = (c) => c && `${c.kind}|${c.text}|${c.from ?? ""}`;
+function pick(n) { selN = n; selKey = clipKey(cur()?.clips[n - 1]); }
+function remapSel(b, len) {
+  const s = selN; if (!s) return s;
+  if (b.op === "move") { if (s === b.n) return b.to; const r = s > b.n ? s - 1 : s; return r >= b.to ? r + 1 : r; }
+  if (b.op === "delete") return s === b.n ? Math.min(s, len - 1) : s > b.n ? s - 1 : s;
+  if (b.op === "duplicate" || b.op === "split") return s === b.n ? s + 1 : s > b.n ? s + 1 : s;
+  if (b.op === "insert") return s >= b.at ? s + 1 : s;
+  return s;
+}
+function reconcileSel(tr) {
+  if (!selN || !tr || !selKey) return;
+  if (clipKey(tr.clips[selN - 1]) === selKey) return;
+  let best = 0;
+  for (const c of tr.clips) if (clipKey(c) === selKey && (!best || Math.abs(c.n - selN) < Math.abs(best - selN))) best = c.n;
+  if (best) selN = best; else pick(Math.min(selN, tr.clips.length));
+}
 const selected = () => { const tr = cur(); return tr?.clips.find((c) => c.n === selN) ?? clipAtT(tr, t); };
 const canEdit = () => !!state?.editable && !!cur() && !cur().error;
 
@@ -302,12 +322,12 @@ cv.addEventListener("pointerdown", (e) => {
   const h = hit(e.offsetX, e.offsetY, e.pointerType === "touch");
   setShuttle(0); if (wantPlay) stopPlay();
   if (h && canEdit()) {
-    selN = h.c.n; renderClips();
+    pick(h.c.n); renderClips();
     if (h.edge) drag = { kind: "trim", c: h.c, edge: h.edge, s0: h.c.start, s1: h.c.start + h.c.dur, x: e.offsetX };
     else drag = { kind: "move", c: h.c, x0: e.offsetX, x: e.offsetX, grabDx: e.offsetX - xOf(h.c.start), on: false, to: h.c.n };
     if (e.pointerType !== "mouse") press = setTimeout(() => { const d = drag; drag = undefined; draw(); if (d) openMenu(d.c, e.clientX, e.clientY); }, 520);
     draw();
-  } else if (h) { selN = h.c.n; seek(h.c.start + Math.min(0.5, h.c.dur / 2), true); renderClips(); }
+  } else if (h) { pick(h.c.n); seek(h.c.start + Math.min(0.5, h.c.dur / 2), true); showTab("clip"); renderClips(); }
   else { const s = tOf(e.offsetX); drag = { kind: e.shiftKey ? "note" : "scrub", t0: s }; seek(s, true, true); }
 });
 cv.addEventListener("pointermove", (e) => {
@@ -366,7 +386,7 @@ function endPointer(e, cancel) {
     }
   } else if (d.kind === "move") {
     if (d.on && d.to !== d.c.n) edit({ op: "move", n: d.c.n, to: d.to });
-    else if (!d.on) seek(d.c.start + Math.min(0.5, d.c.dur / 2), true);
+    else if (!d.on) { seek(d.c.start + Math.min(0.5, d.c.dur / 2), true); showTab("clip"); }
   }
   draw();
 }
@@ -375,7 +395,7 @@ cv.addEventListener("pointercancel", (e) => endPointer(e, true));
 cv.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   const h = hit(e.offsetX, e.offsetY, false);
-  if (h) { selN = h.c.n; renderClips(); draw(); openMenu(h.c, e.clientX, e.clientY); }
+  if (h) { pick(h.c.n); renderClips(); draw(); openMenu(h.c, e.clientX, e.clientY); }
 });
 cv.addEventListener("wheel", (e) => {
   if (!cur()?.dur) return;
@@ -461,7 +481,7 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     const c = selected(); if (!c || !canEdit()) return;
     const to = c.n + (e.key === "ArrowUp" ? -1 : 1);
-    if (to >= 1 && to <= tr.clips.length) { selN = to; edit({ op: "move", n: c.n, to }); }
+    if (to >= 1 && to <= tr.clips.length) { pick(c.n); edit({ op: "move", n: c.n, to }); }
   } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") { setShuttle(0); if (wantPlay) stopPlay(); seek(Math.round(t * tr.fps) / tr.fps + (e.key === "ArrowRight" ? 1 : -1) / tr.fps, true); }
   else if (e.key === "." || e.key === ",") {
     if (wantPlay) stopPlay();
@@ -537,9 +557,10 @@ function toast(msg, opts = {}) {
   $("toastundo").style.display = opts.undo ? "" : "none";
   $("toastredo").style.display = opts.redo ? "" : "none";
   $("toast").classList.add("open");
-  clearTimeout(toastTimer);
-  if (opts.bad) toastTimer = setTimeout(() => $("toast").classList.remove("open"), 6000);
+  armToast(opts.bad ? 6000 : 4000);
 }
+// every toast dismisses itself (the header undo/redo stay); hovering or focusing it holds it open
+function armToast(ms) { clearTimeout(toastTimer); toastTimer = setTimeout(() => { if (!$("toast").matches(":hover, :focus-within")) $("toast").classList.remove("open"); else armToast(1500); }, ms); }
 $("toastx").onclick = () => $("toast").classList.remove("open");
 $("toastundo").onclick = () => undo();
 $("toastredo").onclick = () => redo();
@@ -569,22 +590,29 @@ function local(body) {
   renderClips(); draw();
 }
 let thumbsLocal = false;
+let queued = 0, queuedAt = 0;
 function chip() {
   const tr = cur(), p = tr?.proxy, el = $("rchip");
-  const txt = uploading ? uploading : pending ? "saving edit…" : p?.state === "rendering" ? `rendering ${Math.round(p.progress * 100)}%` : p?.state === "waiting" ? "rendering…" : "";
+  // edits made while the preview re-renders queue up: count them so a run of quick edits isn't one vague "saving…"
+  if (p?.state === "ready" && !pending && p.version > queuedAt) queued = 0;
+  const n = pending + queued, eds = n === 1 ? "1 edit" : `${n} edits`;
+  const rend = p?.state === "rendering" ? `rendering ${Math.round(p.progress * 100)}%` : p?.state === "waiting" ? "rendering…" : "";
+  const txt = uploading ? uploading : pending ? `saving ${eds}…${rend ? " · " + rend : ""}` : rend ? (n ? `${eds} waiting · ${rend}` : rend) : "";
   el.textContent = txt; el.classList.toggle("on", !!txt);
 }
 async function edit(body, msg) {
   if (!canEdit()) return;
-  pending++; local(body); chip();
+  const len = cur().clips.length;
+  pending++; selN = remapSel(body, len); local(body); if (selN) selKey = clipKey(cur().clips[selN - 1]); chip();
+  const v0 = state.version;
   const ok = await post("/api/edit", body);
-  pending--;
+  pending--; if (ok) { queued++; queuedAt = Math.max(queuedAt, v0); }
   if (!ok && snapshot) { state = JSON.parse(snapshot); snapshot = undefined; update(); }
   chip();
   if (ok) {
-    if (body.op === "move") selN = body.to; else if (body.op === "duplicate" || body.op === "split") selN = body.n + 1;
     toast(msg ?? opText(body), { undo: true });
   }
+  return !!ok;
 }
 // undo/redo wait for edits still in flight, so they reverse the edit the user just made, in order
 const idle = () => new Promise((r) => { const w = () => (pending ? setTimeout(w, 80) : r()); w(); });
@@ -595,7 +623,7 @@ $("redo").onclick = redo;
 
 // ---------------------------------------------------------------- inspector: clip rows (button fallback)
 // Drag a clip row to reorder: by the ≡ grip at once (mouse or touch), or a touch long-press anywhere on the row.
-let rowDragging;
+let rowDragging, trimDraft;
 function rowDrag(e, c, li) {
   if (e.button > 0 || e.target.closest("button")) return;
   const grip = !!e.target.closest(".grip"), touch = e.pointerType !== "mouse";
@@ -626,7 +654,7 @@ function rowDrag(e, c, li) {
     setTimeout(() => { if (rowDragging === d) rowDragging = undefined; }, 0);
     if (ev?.type !== "pointerup") return;
     const to = d.to > c.n ? d.to - 1 : d.to;
-    if (to !== c.n && to >= 1) { selN = to; edit({ op: "move", n: c.n, to }); }
+    if (to !== c.n && to >= 1) { pick(c.n); edit({ op: "move", n: c.n, to }); }
   };
   addEventListener("pointermove", mv, { passive: false }); addEventListener("pointerup", end); addEventListener("pointercancel", end);
   addEventListener("touchmove", stopScroll, { passive: false });
@@ -650,8 +678,10 @@ function renderClips() {
     li.innerHTML = `<span class="grip" title="Reorder: drag this row up or down to move clip ${c.n} (touch: long-press, then drag)">≡</span><img class="th" alt="" draggable="false" src="/api/frame?name=${encodeURIComponent(tr.name)}&t=${mid.toFixed(3)}&w=160&v=${state.version}"><span class="k">${c.n}</span><span class="tx" title="Jump to clip ${c.n}">${esc(c.text)}</span><span class="d">${c.dur.toFixed(1)}s</span><span class="btns">` +
       `<button ${ro ? "disabled" : ""} title="Trim: set exact start and length">${gb("trim", "trim")}</button><button ${ro || c.n === 1 ? "disabled" : ""} title="Move earlier">${gb("up", "move earlier")}</button><button ${ro || last ? "disabled" : ""} title="Move later">${gb("down", "move later")}</button><button ${ro ? "disabled" : ""} title="Duplicate: copy right after">${gb("dup", "duplicate")}</button><button class="del" ${ro || tr.clips.length === 1 ? "disabled" : ""} title="Delete this clip (undo brings it back)">${gb("del", "delete")}</button></span>`;
     const [tb, up, dn, dup, del] = li.querySelectorAll("button");
-    tb.onclick = () => { trimOpen = trimOpen === c.n ? 0 : c.n; renderClips(); };
-    li.querySelector(".tx").onclick = () => { selN = c.n; seek(c.start + Math.min(0.5, c.dur / 2), true); renderClips(); };
+    tb.onclick = () => { trimOpen = trimOpen === c.n ? 0 : c.n; trimDraft = undefined; renderClips(); };
+    // a tap anywhere on the row body (not its buttons or grip) selects the clip and jumps to it
+    li.onclick = (e) => { if (rowDragging || e.target.closest("button, .grip")) return; pick(c.n); seek(c.start + Math.min(0.5, c.dur / 2), true); renderClips(); draw(); };
+    li.title = `Select clip ${c.n} and jump to it`;
     up.onclick = () => edit({ op: "move", n: c.n, to: c.n - 1 });
     dn.onclick = () => edit({ op: "move", n: c.n, to: c.n + 1 });
     dup.onclick = () => edit({ op: "duplicate", n: c.n });
@@ -666,12 +696,23 @@ function renderClips() {
       row.innerHTML = (strip ? `<div style="width:100%"><div class="strip" id="strip" title="Source filmstrip: drag the amber handles to set the in and out points, or drag the lit part to slide the clip through its source"></div><div class="striplbl"><span id="stripv0">0s</span><span id="striptxt"></span><span id="stripv1">${c.srcDur.toFixed(1)}s</span></div><div class="rowf" style="align-items:center"><button type="button" id="stripout" title="Zoom the filmstrip out to see more of the source (Ctrl-wheel or pinch on the strip also zoom)">${gb("zoomout", "zoom out")}</button><span class="hint" id="stripzoom" title="How far the filmstrip is zoomed into the source"></span><button type="button" id="stripin" title="Zoom the filmstrip in around the clip for finer handle steps">${gb("zoomin", "zoom in")}</button></div></div>` : "") +
         (shot ? `<label title="Where in the source media this clip starts">start ${stepper("tr-from", c.from ?? 0, 0.1, 0, "start in source")}</label>` : "") +
         `<label title="How long the clip plays">length ${stepper("tr-dur", c.dur, 0.1, 1 / (tr.fps || 30), "clip length")}</label><button class="primary" title="Save this trim">${gb("check", "apply")}</button>`;
-      row.querySelector("button.primary").onclick = () => {
-        const body = { op: "trim", n: c.n, dur: Math.max(1 / (tr.fps || 30), Number($("tr-dur").value) || c.dur) };
-        if (shot) body.from = Number($("tr-from").value);
-        trimOpen = 0;
-        edit(body);
+      // Enter saves, Esc closes; a rejected trim reopens the form with what was typed
+      const apply = async () => {
+        const draft = { n: c.n, dur: $("tr-dur").value, from: shot ? $("tr-from").value : undefined };
+        const body = { op: "trim", n: c.n, dur: Math.max(1 / (tr.fps || 30), Number(draft.dur) || c.dur) };
+        if (shot) body.from = Number(draft.from);
+        trimOpen = 0; trimDraft = undefined;
+        if (!(await edit(body))) { trimOpen = c.n; trimDraft = draft; renderClips(); }
       };
+      row.querySelector("button.primary").onclick = apply;
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); apply(); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); trimOpen = 0; trimDraft = undefined; renderClips(); }
+      });
+      if (trimDraft?.n === c.n) {
+        row.querySelector("#tr-dur").value = trimDraft.dur;
+        if (shot && trimDraft.from != null) row.querySelector("#tr-from").value = trimDraft.from;
+      }
       wireSteppers(row);
       if (strip) setTimeout(() => filmstrip(c), 0);
       ul.appendChild(row);
@@ -939,7 +980,7 @@ function foldSections(box) {
     hd.onclick = () => { const s = sec.classList.toggle("shut"); try { localStorage.setItem(key, s ? "1" : ""); } catch {} };
   }
 }
-function openInspector(n) { selN = n; showTab("clip"); openSheet(); renderClips(); draw(); }
+function openInspector(n) { pick(n); showTab("clip"); openSheet(); renderClips(); draw(); }
 function renderInspector() {
   const box = $("insp"), tr = cur(), c = selected();
   if (!tr || tr.error || !c) { box.innerHTML = `<div class="empty">${ico("sliders")}<b>No clip selected</b>Tap a clip on the timeline or in the clip list to edit its title, transition, motion and badge.</div>`; return; }
@@ -1089,6 +1130,7 @@ function update() {
   document.body.style.setProperty("--ar", `${tr.w} / ${tr.h}`);
   document.body.classList.toggle("nomusic", !tr.music);
   $("report").textContent = tr.report;
+  reconcileSel(tr);
   if (selN > tr.clips.length) selN = 0;
   const p = tr.proxy;
   $("proxy").textContent = p.state === "rendering" ? `proxy ${Math.round(p.progress * 100)}%` : p.state === "ready" ? "proxy ready" : p.state === "failed" ? "proxy failed" : "proxy …";
@@ -1125,7 +1167,7 @@ es.addEventListener("build", (e) => {
 });
 es.onerror = () => { $("status").textContent = "disconnected"; $("status").className = "pill bad"; };
 // for proof scripts
-window.reelViewer = { openMenuAt: (n) => { const c = cur()?.clips.find((c) => c.n === n); if (c) { const r = cv.getBoundingClientRect(); selN = n; draw(); openMenu(c, r.left + xOf(c.start + c.dur / 2), r.top + CY); } } };
+window.reelViewer = { openMenuAt: (n) => { const c = cur()?.clips.find((c) => c.n === n); if (c) { const r = cv.getBoundingClientRect(); pick(n); draw(); openMenu(c, r.left + xOf(c.start + c.dur / 2), r.top + CY); } } };
 
 // ---------------------------------------------------------------- tooltips
 // One custom tooltip for everything that has a title: a bold heading and one how-to line, shown 300 ms

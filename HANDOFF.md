@@ -34,7 +34,7 @@ Repo: https://github.com/graysonchalmers/Tool-Reel (renamed from `reel` on 2026-
 
 ## Next ideas
 
-**From the 2026-11-29 Gremlin pass (UX, not yet done):** undo toasts never auto-dismiss and cover the status line; clicking a row body doesn't select it and a timeline click doesn't open the Clip tab; selection is by index so it lands on the wrong clip after duplicate/move or insert; trim form: Enter should save, Esc close, keep input on a 400; show a queue count for edits waiting on a render; phone sheet min height too small and hides undo. Gremlin probe: `smoke/qa-explore/probe-reel.mjs`, repros in `smoke/qa-found/`, slot script `~/claude-tmp/gremlin-reel-up.sh <n> [phone]` on Stealth (throwaway demo copies).
+**Gremlin pass 2026-11-29:** toasts, row/timeline select, stable selection, trim keys, queued count are DONE (0.2.1, `test/browser/usability.cjs`). Still open: phone sheet min height too small and hides undo. Headless Chromium desktop "tap video" step in play-pause.cjs fails before and after 0.2.1 (WebKit untested here).
 
 
 1. Test play/pause, long-press and drags on Grayson's iPad.
