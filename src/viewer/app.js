@@ -33,6 +33,9 @@ const GLYPH = {
   split: '<path d="M8 2.5v11"/><path d="M5.5 5 3 8l2.5 3M10.5 5 13 8l-2.5 3"/>',
   title: '<path d="M3.5 3.5h9M8 3.5v9"/>',
   transition: '<rect x="2.5" y="4" width="7" height="8" rx="1"/><path d="M9.5 4h3a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-3"/>',
+  panelL: '<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><path d="M6.5 3v10"/>',
+  panelR: '<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><path d="M9.5 3v10"/>',
+  full: '<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>',
   badge: '<path d="M2.5 11.5a5.5 5.5 0 0 1 11 0"/><path d="m8 11.5 2.5-3"/>',
 };
 const ico = (g) => `<svg class="g" data-g="${g}" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${GLYPH[g]}</svg>`;
@@ -1159,4 +1162,29 @@ cv.addEventListener("pointermove", (e) => {
   const s = h ? (h.edge ? `Trim clip ${h.c.n}: drag this edge to change where it ${h.edge === "left" ? "starts" : "ends"}` : `Clip ${h.c.n} · ${h.c.text.slice(0, 40)}: click to select, drag to move, right-click for more`) : "Timeline: click to move the playhead, drag a clip to reorder, Ctrl-wheel or pinch to zoom";
   tipXY = [e.clientX, e.clientY];
   if (cv.dataset.tip !== s) { cv.dataset.tip = s; if (tipEl === cv && tipBox.classList.contains("on")) showTip(cv, tipXY); }
+});
+
+// ---------------------------------------------------------------- layout: collapsible panels, full-screen playback
+function panel(cls, on) {
+  if (on === undefined) on = !document.body.classList.contains(cls);
+  document.body.classList.toggle(cls, on);
+  $(cls === "nobin" ? "tbin" : "tside").classList.toggle("off", on);
+  try { localStorage.setItem("reel." + cls, on ? "1" : ""); } catch {}
+  dispatchEvent(new Event("resize"));
+}
+for (const c of ["nobin", "noside"]) { let v = ""; try { v = localStorage.getItem("reel." + c); } catch {} if (v) panel(c, true); }
+$("tbin").onclick = () => panel("nobin"); $("tside").onclick = () => panel("noside");
+function fullScreen() {
+  const st = $("stage"), d = document;
+  if (d.fullscreenElement || d.webkitFullscreenElement) return (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  if (st.requestFullscreen) st.requestFullscreen().catch(() => {});
+  else if (st.webkitRequestFullscreen) st.webkitRequestFullscreen();
+  else if (vid.webkitEnterFullscreen) vid.webkitEnterFullscreen();   // iPhone: video-only full screen
+}
+$("fs").onclick = fullScreen;
+addEventListener("keydown", (e) => {
+  if (/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "f" || e.key === "F") { e.preventDefault(); fullScreen(); }
+  else if (e.key === "[") panel("nobin");
+  else if (e.key === "]") panel("noside");
 });
