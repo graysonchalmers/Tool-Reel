@@ -357,10 +357,12 @@ export function serve(file: string, opts: ServeOptions = {}): Promise<{ url: str
         const f = listMedia().find((m) => m.name === url.searchParams.get("f") && m.dir === url.searchParams.get("d"));
         if (!f) { res.writeHead(404); res.end(); return; }
         const d = /\.(png|jpe?g|webp)$/i.test(f.name) ? undefined : srcDur(f.path);
-        const r = spawnSync("ffmpeg", ["-v", "error", ...(/\.(png|jpe?g|webp)$/i.test(f.name) ? [] : ["-ss", (d ? d * 0.4 : 1).toFixed(2)]), "-i", f.path, "-frames:v", "1", "-vf", "scale=240:-2", "-f", "image2", "-c:v", "mjpeg", "-"], { maxBuffer: 8 << 20 });
-        if (r.status !== 0 || !r.stdout.length) { res.writeHead(404); res.end(); return; }
-        res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "max-age=300" });
-        res.end(r.stdout);
+        // async (shared ffmpeg queue): a sync spawn here blocked edits, undo and SSE behind picker thumbnails
+        grabFrame(["-v", "error", ...(/\.(png|jpe?g|webp)$/i.test(f.name) ? [] : ["-ss", (d ? d * 0.4 : 1).toFixed(2)]), "-i", f.path, "-frames:v", "1", "-vf", "scale=240:-2", "-f", "image2", "-c:v", "mjpeg", "-"]).then((buf) => {
+          if (!buf?.length) { res.writeHead(404); res.end(); return; }
+          res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "max-age=300" });
+          res.end(buf);
+        });
       } else if ((url.pathname === "/api/edit" || url.pathname === "/api/undo" || url.pathname === "/api/redo") && req.method === "POST") {
         // Edits write the master .otio (old copy kept in out/_history for undo, undone copies in
         // out/_history/<file>/_redo for redo); the watcher rebuilds. A new edit clears redo.
@@ -391,6 +393,12 @@ export function serve(file: string, opts: ServeOptions = {}): Promise<{ url: str
                 const f = listMedia().find((m) => m.name === e.file && m.dir === e.dir && !AUDIO_RE.test(m.name));
                 if (!f) throw new Error(`no media file '${e.file}'`);
                 e.src = f.path;
+              }
+              if (e.op === "trim" && e.from !== undefined) {
+                // A trim can't start past the end of its source media: the render would have no frames.
+                const c = state.trailers[0]?.clips[e.n - 1];
+                const need = (e.from as number) + (typeof e.dur === "number" ? e.dur : c?.dur ?? 0) * (c?.speed ?? 1);
+                if (c?.srcDur && need > c.srcDur + 0.05) throw new Error(`clip ${e.n}'s source is ${c.srcDur.toFixed(2)}s long; start + length (${need.toFixed(2)}s) runs past it`);
               }
               const cur = readFileSync(abs, "utf8");
               const next = editOtio(JSON.parse(cur), e);

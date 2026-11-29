@@ -251,6 +251,10 @@
   #insp .sec.shut > :not(h3) { display: none; }
   svg.g[data-g=fit] { --g: #b4b4d9; } svg.g[data-g=motion] { --g: #9ecfe0; }
 
+  /* touch: 16 px text stops iOS zooming on focus; the reorder grip meets the 40 px target */
+  @media (pointer: coarse) { input, select, textarea { font-size: 16px !important; } #clips .grip { width: 40px; } }
+  body.fakefs #stage { position: fixed; inset: 0; z-index: 50; border-radius: 0; }
+  body.fakefs #fs { position: fixed; top: 12px; right: 12px; z-index: 51; }
 </style>
 </head>
 <body>

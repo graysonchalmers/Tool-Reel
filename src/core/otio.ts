@@ -144,7 +144,7 @@ export function editOtio(o: J, e: OtioEdit): J {
   }
   const fps: number = out.metadata?.reel?.fps ?? 30;
   const secs = (v: unknown, what: string, min: number) => {
-    if (typeof v !== "number" || !Number.isFinite(v) || v < min) throw new ReelError(`${what} must be a number >= ${min}`);
+    if (typeof v !== "number" || !Number.isFinite(v) || v < min) throw new ReelError(`${what} must be a number >= ${+min.toFixed(3)}`);
     return v;
   };
   if (e.op === "insert") {
