@@ -209,6 +209,22 @@
     .keys { display: none; }
   }
 
+  /* Desktop: panels float as cards on a darker floor, so bin, player, side and timeline read as separate zones. */
+  @media (min-width: 1100px) {
+    body { --floor: #101010; background: var(--floor); gap: 8px; padding: 0 8px 8px; }
+    header { margin: 0 -8px; }
+    #bin, #side, #tlwrap { border: 1px solid var(--line); border-radius: 10px; box-shadow: inset 0 1px 0 #ffffff0a, 0 6px 18px #0007; }
+    #stagewrap { padding: 0; }
+    #stage { box-shadow: 0 0 0 1px #2a2a2a, 0 10px 30px #000a; }
+    body.nobin { grid-template: "head head" 48px "stage side" minmax(0, 1fr) "tl tl" auto / minmax(0, 1fr) 360px; }
+    body.noside { grid-template: "head head" 48px "bin stage" minmax(0, 1fr) "tl tl" auto / 280px minmax(0, 1fr); }
+    body.nobin.noside { grid-template: "head" 48px "stage" minmax(0, 1fr) "tl" auto / minmax(0, 1fr); }
+    body.nobin #bin, body.noside #side { display: none; }
+  }
+  @media (max-width: 1099px) { #tbin, #tside { display: none; } }
+  header button.off svg.g { opacity: .4; }
+  #stage:fullscreen { border-radius: 0; } #stage:-webkit-full-screen { border-radius: 0; }
+
 </style>
 </head>
 <body>
@@ -217,6 +233,7 @@
   <div id="list" title="Trailers in this file: tap one to open it"></div>
   <span class="file" id="file" title="The served file, its build version and build time"></span>
   <span class="grow"></span>
+  <button id="tbin" data-g="panelL" title="Show or hide the media bin on the left ( [ key )">media bin</button><button id="tside" data-g="panelR" title="Show or hide the clips panel on the right ( ] key )">side panel</button>
   <span class="pill" id="proxy" title="Preview video: renders in the background after each change; exact stills show meanwhile">proxy</span>
   <span class="pill" id="status" title="Build status of the trailer file">…</span>
 </header>
@@ -228,6 +245,7 @@
 <section id="tlwrap">
   <div id="bar">
     <button class="primary" id="play" data-g="play" title="Play / pause: Space or K toggles, or tap the picture. J plays backward, L forward (press again for faster)">play</button>
+    <button id="fs" data-g="full" title="Full-screen playback (F). Tap the picture to play or pause; Esc or F leaves">full screen</button>
     <span id="time" title="Playhead time and frame">0.00s</span>
     <button id="undo" data-g="undo" title="Undo the last edit (Ctrl/Cmd-Z)">undo</button>
     <button id="redo" data-g="redo" title="Redo the edit you just undid (Shift-Ctrl/Cmd-Z)">redo</button>
@@ -237,7 +255,7 @@
     <button id="renderfull" data-g="render" title="Render the full-resolution MP4 on the server (one at a time) and publish it to the gallery">render full</button>
     <span id="fullinfo" class="hint"></span>
     <span class="grow"></span>
-    <span class="hint keys">J/K/L shuttle · I/O trim · Del · Alt-↑↓ move · drag clips to reorder, edges to trim · right-click for more</span>
+    <span class="hint keys">J/K/L shuttle · F full screen · [ ] panels · I/O trim · Del · Alt-↑↓ move · drag clips to reorder, edges to trim · right-click for more</span>
   </div>
   <canvas id="tl" title="Timeline. Drag a clip to reorder it, drag its edges to trim (snaps to beats and cuts). Right-click or long-press a clip for trim, duplicate, split, delete. Click the ruler or waveform to scrub; Shift-drag there to mark a note. Ctrl-wheel or pinch to zoom."></canvas>
   <div id="clip"></div>
