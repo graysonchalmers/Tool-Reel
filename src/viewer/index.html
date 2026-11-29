@@ -22,6 +22,11 @@
   button { font: 600 12px var(--mono); color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; min-height: 40px; min-width: 40px; padding: 0 12px; cursor: pointer; }
   button:hover { border-color: #5a5a5a; } button:disabled { opacity: .35; cursor: default; }
   button.primary { border-color: var(--accent); color: var(--accent); }
+  button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+  button svg.g { width: 16px; height: 16px; flex: none; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  #menu button, .tracks button { justify-content: flex-start; }
+  .trk .pick { justify-content: flex-start; } .trk .pick .du { margin-left: auto; }
   /* Layout: player + timeline never scroll; only the lower/side panels do. */
   body { display: grid; height: 100dvh;
     grid-template: "head head head" 48px "bin stage side" minmax(0, 1fr) "tl tl tl" auto / 280px minmax(0, 1fr) 360px; }
@@ -199,14 +204,14 @@
 </section>
 <section id="tlwrap">
   <div id="bar">
-    <button class="primary" id="play" title="Play / pause: Space or K toggles, or tap the picture. J plays backward, L forward (press again for faster)">▶ play</button>
+    <button class="primary" id="play" data-g="play" title="Play / pause: Space or K toggles, or tap the picture. J plays backward, L forward (press again for faster)">play</button>
     <span id="time" title="Playhead time and frame">0.00s</span>
-    <button id="undo" title="Undo the last edit (Ctrl/Cmd-Z)">↶</button>
-    <button id="redo" title="Redo the edit you just undid (Shift-Ctrl/Cmd-Z)">↷</button>
-    <button id="addbtn" title="Add a clip from the media folders: search, preview, then insert">＋ add</button>
-    <button id="zoomout" title="Zoom the timeline out (Ctrl-wheel or pinch also zoom)">−</button>
-    <button id="zoomin" title="Zoom the timeline in (Ctrl-wheel or pinch also zoom)">＋</button>
-    <button id="renderfull" title="Render the full-resolution MP4 on the server (one at a time) and publish it to the gallery">render full</button>
+    <button id="undo" data-g="undo" title="Undo the last edit (Ctrl/Cmd-Z)">undo</button>
+    <button id="redo" data-g="redo" title="Redo the edit you just undid (Shift-Ctrl/Cmd-Z)">redo</button>
+    <button id="addbtn" data-g="addclip" title="Add a clip from the media folders: search, preview, then insert">add clip</button>
+    <button id="zoomout" data-g="zoomout" title="Zoom the timeline out (Ctrl-wheel or pinch also zoom)">zoom out</button>
+    <button id="zoomin" data-g="zoomin" title="Zoom the timeline in (Ctrl-wheel or pinch also zoom)">zoom in</button>
+    <button id="renderfull" data-g="render" title="Render the full-resolution MP4 on the server (one at a time) and publish it to the gallery">render full</button>
     <span id="fullinfo" class="hint"></span>
     <span class="grow"></span>
     <span class="hint keys">J/K/L shuttle · I/O trim · Del · Alt-↑↓ move · drag clips to reorder, edges to trim · right-click for more</span>
@@ -217,11 +222,11 @@
 <aside id="side">
   <div id="grab" title="Swipe up to open the inspector, down to close it"></div>
   <div id="tabs">
-    <button data-tab="clips" class="on" title="Clip list: trim, move, delete with buttons">clips</button>
-    <button data-tab="clip" title="Inspector for the selected clip: title text, transition in, speed badge">clip</button>
-    <button data-tab="music" title="Music track and volume for the whole trailer">music</button>
-    <button data-tab="notes" title="Notes for Claude: mark moments and send feedback">notes</button>
-    <button data-tab="report" title="Build report: timing, beats and warnings">report</button>
+    <button data-tab="clips" data-g="list" class="on" title="Clip list: trim, move, delete with buttons">clips</button>
+    <button data-tab="clip" data-g="sliders" title="Inspector for the selected clip: title text, transition in, speed badge">clip</button>
+    <button data-tab="music" data-g="music" title="Music track and volume for the whole trailer">music</button>
+    <button data-tab="notes" data-g="notes" title="Notes for Claude: mark moments and send feedback">notes</button>
+    <button data-tab="report" data-g="report" title="Build report: timing, beats and warnings">report</button>
   </div>
   <div id="panels">
     <div class="panel on" id="p-clips">
@@ -235,7 +240,7 @@
       <h3>notes for Claude</h3>
       <ul id="items"></ul>
       <textarea id="comment" placeholder="overall comment (optional)" title="An overall comment sent with your notes"></textarea>
-      <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button class="primary" id="send" title="Send the notes to the project so Claude can read them">send feedback</button><span class="hint" id="sent"></span></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button class="primary" id="send" data-g="send" title="Send the notes to the project so Claude can read them">send feedback</button><span class="hint" id="sent"></span></div>
       <div class="hint" style="margin-top:8px">n adds a note at the playhead; Shift-drag the timeline ruler to mark a range.</div>
     </div>
     <div class="panel" id="p-report"><div id="report"></div></div>
@@ -244,14 +249,14 @@
 <div id="menu" role="menu"></div>
 <div id="addsheet">
   <div id="addbox">
-    <div class="addhead"><h3>add a clip</h3><span class="grow"></span><button id="uploadbtn" title="Upload video, images or audio from this device into the edit's media/uploads folder (or drop files anywhere on the page)">⇪ upload</button><input type="file" id="upfile" multiple accept="video/*,image/*,audio/*,.mkv,.webp" hidden title="Files to upload"><button id="addclose" title="Close the add-clip picker">✕</button></div>
+    <div class="addhead"><h3>add a clip</h3><span class="grow"></span><button id="uploadbtn" data-g="upload" title="Upload video, images or audio from this device into the edit's media/uploads folder (or drop files anywhere on the page)">upload</button><input type="file" id="upfile" multiple accept="video/*,image/*,audio/*,.mkv,.webp" hidden title="Files to upload"><button id="addclose" data-g="close" title="Close the add-clip picker">close</button></div>
     <input type="text" id="addq" placeholder="search media" title="Filter the media files by name" autocomplete="off">
     <div class="seg" id="addfolders"></div>
     <div id="addprev"><div class="hint" id="pickhint">Tap a file to preview it.</div></div>
     <div id="picker"></div>
   </div>
 </div>
-<div id="toast" role="status"><span class="msg" id="toastmsg"></span><button id="toastundo" class="primary" title="Undo this edit">undo</button><button id="toastredo" title="Redo the edit you undid">redo</button><button id="toastx" title="Dismiss">✕</button></div>
+<div id="toast" role="status"><span class="msg" id="toastmsg"></span><button id="toastundo" class="primary" title="Undo this edit">undo</button><button id="toastredo" title="Redo the edit you undid">redo</button><button id="toastx" data-g="close" title="Dismiss">close</button></div>
 <script src="/app.js"></script>
 </body>
 </html>

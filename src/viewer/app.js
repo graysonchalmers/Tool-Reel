@@ -1,5 +1,44 @@
 // reel live viewer. Plain browser JS, no build step.
 const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------- glyphs
+// Line glyphs on GRIP's ActionGlyph grid: 16 units, 1.6 stroke, round caps, drawn in currentColor so the button's ink
+// (grey, or amber on the primary action) carries them. Buttons show the glyph only; the title stays the hover/long-press help.
+const GLYPH = {
+  play: '<path d="M5 3.2v9.6L12.8 8Z"/>',
+  pause: '<path d="M5.5 3.5v9M10.5 3.5v9"/>',
+  stop: '<rect x="4" y="4" width="8" height="8" rx="1"/>',
+  undo: '<path d="M5.5 4 2.5 7l3 3"/><path d="M2.5 7H9a3.5 3.5 0 0 1 0 7H6"/>',
+  redo: '<path d="m10.5 4 3 3-3 3"/><path d="M13.5 7H7a3.5 3.5 0 0 0 0 7h3"/>',
+  addclip: '<rect x="2.5" y="3.5" width="11" height="9" rx="1.2"/><path d="M8 6v4M6 8h4"/>',
+  zoomout: '<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3M5 7h4"/>',
+  zoomin: '<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3M5 7h4M7 5v4"/>',
+  render: '<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><path d="M2.5 6h11M5.5 3v3M8.5 3v3M11.5 3v3"/><path d="M6.8 8.2v3.2l2.8-1.6Z"/>',
+  list: '<path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01"/>',
+  sliders: '<path d="M2.5 4.5h3M8.5 4.5h5M2.5 11.5h6M11.5 11.5h2"/><circle cx="7" cy="4.5" r="1.5"/><circle cx="10" cy="11.5" r="1.5"/>',
+  music: '<path d="M6 12V3.7l7-1.4v8.2"/><circle cx="4.3" cy="12" r="1.7"/><circle cx="11.3" cy="10.5" r="1.7"/>',
+  notes: '<path d="M2.5 3.5h11v7.5H7.5L4.5 13.5V11h-2Z"/><path d="M5 6.3h6M5 8.5h4"/>',
+  report: '<path d="M4 2.5h6l2.5 2.5v8.5H4Z"/><path d="M6 8.5l1.5 1.5L10.5 7"/>',
+  send: '<path d="M13.5 2.5 2.5 7l4.5 2 2 4.5Z"/><path d="M13.5 2.5 7 9"/>',
+  upload: '<path d="M8 10.5v-8M4.5 6 8 2.5 11.5 6"/><path d="M3 13.5h10"/>',
+  close: '<path d="m4 4 8 8M12 4l-8 8"/>',
+  trim: '<circle cx="4.5" cy="4.5" r="2"/><circle cx="4.5" cy="11.5" r="2"/><path d="M6.2 5.6 13.5 12M6.2 10.4 13.5 4"/>',
+  up: '<path d="M8 13V3M4.5 6.5 8 3l3.5 3.5"/>',
+  down: '<path d="M8 3v10M4.5 9.5 8 13l3.5-3.5"/>',
+  dup: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.2"/><path d="M10.5 5.5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8"/>',
+  del: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/>',
+  minus: '<path d="M3.5 8h9"/>',
+  plus: '<path d="M8 3.5v9M3.5 8h9"/>',
+  check: '<path d="M3 8.5 6.5 12 13 4.5"/>',
+  split: '<path d="M8 2.5v11"/><path d="M5.5 5 3 8l2.5 3M10.5 5 13 8l-2.5 3"/>',
+  title: '<path d="M3.5 3.5h9M8 3.5v9"/>',
+  transition: '<rect x="2.5" y="4" width="7" height="8" rx="1"/><path d="M9.5 4h3a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-3"/>',
+  badge: '<path d="M2.5 11.5a5.5 5.5 0 0 1 11 0"/><path d="m8 11.5 2.5-3"/>',
+};
+const ico = (g) => `<svg class="g" data-g="${g}" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${GLYPH[g]}</svg>`;
+// a glyph-only button: the visible label becomes the accessible name
+const gb = (g, label) => ico(g) + `<span class="sr">${label}</span>`;
+document.querySelectorAll("button[data-g]").forEach((b) => { b.innerHTML = gb(b.dataset.g, b.textContent.trim()); });
 const vid = $("vid"), still = $("still"), cv = $("tl"), g = cv.getContext("2d");
 let sel; try { sel = localStorage.getItem("reel.sel") || undefined; } catch {}
 let state, t = 1, proxyKey = "", lastClip, trimOpen = 0, selN = 0;
@@ -42,7 +81,7 @@ function seek(nt, exact, fast) {
 // (Old bug: toggle() called setShuttle(0), which paused, then read vid.paused === true and played again,
 // so "pause" restarted playback; and while the proxy re-rendered the button did nothing at all.)
 let wantPlay = false, stillPlay;
-const playLabel = () => { $("play").textContent = wantPlay ? "❚❚ pause" : "▶ play"; $("stage").classList.toggle("playing", wantPlay); };
+const playLabel = () => { $("play").innerHTML = wantPlay ? gb("pause", "pause") : gb("play", "play"); $("stage").classList.toggle("playing", wantPlay); };
 function startPlay() {
   clearInterval(stillPlay); stillPlay = undefined;
   const tr = cur(); if (!tr) return;
@@ -342,20 +381,20 @@ function openMenu(c, x, y) {
   if (!canEdit()) return;
   const inside = t > c.start + 1 / cur().fps && t < c.start + c.dur - 1 / cur().fps;
   const items = [
-    ["trim…", "Open exact trim fields for this clip in the inspector", () => { trimOpen = c.n; showTab("clips"); openSheet(); renderClips(); }],
-    ...(c.kind === "title" ? [["edit title…", "Change this title's text, sub line and length", () => openInspector(c.n)]] : []),
-    ["transition…", `Pick the transition into this clip (now: ${c.in}${c.inDur ? " " + c.inDur.toFixed(2) + "s" : ""})`, () => openInspector(c.n)],
-    [c.badge === "10x" ? "badge: 10x → 1x" : c.badge === "1x" ? "badge: 1x → off" : "badge: off → 10x", "Cycle the corner speed badge drawn over this clip: 10x, 1x, off", () => edit({ op: "badge", n: c.n, badge: c.badge === "10x" ? "1x" : c.badge === "1x" ? null : "10x" }, `clip ${c.n} badge ${c.badge === "10x" ? "1x" : c.badge === "1x" ? "off" : "10x"}`)],
-    ["duplicate", "Put a copy of this clip right after it", () => edit({ op: "duplicate", n: c.n })],
-    ["split at playhead", inside ? "Cut this clip in two at the playhead" : "Move the playhead inside this clip to split it", () => edit({ op: "split", n: c.n, at: +(t - c.start).toFixed(4) }), !inside],
-    ["move earlier", "Swap this clip with the one before it (Alt-↑)", () => edit({ op: "move", n: c.n, to: c.n - 1 }), c.n === 1],
-    ["move later", "Swap this clip with the one after it (Alt-↓)", () => edit({ op: "move", n: c.n, to: c.n + 1 }), c.n === cur().clips.length],
-    ["delete", "Remove this clip from the edit (Delete). Undo brings it back", () => edit({ op: "delete", n: c.n }), cur().clips.length === 1, "del"],
+    ["trim…", "trim", "Open exact trim fields for this clip in the inspector", () => { trimOpen = c.n; showTab("clips"); openSheet(); renderClips(); }],
+    ...(c.kind === "title" ? [["edit title…", "title", "Change this title's text, sub line and length", () => openInspector(c.n)]] : []),
+    ["transition…", "transition", `Pick the transition into this clip (now: ${c.in}${c.inDur ? " " + c.inDur.toFixed(2) + "s" : ""})`, () => openInspector(c.n)],
+    [c.badge === "10x" ? "badge: 10x → 1x" : c.badge === "1x" ? "badge: 1x → off" : "badge: off → 10x", "badge", "Cycle the corner speed badge drawn over this clip: 10x, 1x, off", () => edit({ op: "badge", n: c.n, badge: c.badge === "10x" ? "1x" : c.badge === "1x" ? null : "10x" }, `clip ${c.n} badge ${c.badge === "10x" ? "1x" : c.badge === "1x" ? "off" : "10x"}`)],
+    ["duplicate", "dup", "Put a copy of this clip right after it", () => edit({ op: "duplicate", n: c.n })],
+    ["split at playhead", "split", inside ? "Cut this clip in two at the playhead" : "Move the playhead inside this clip to split it", () => edit({ op: "split", n: c.n, at: +(t - c.start).toFixed(4) }), !inside],
+    ["move earlier", "up", "Swap this clip with the one before it (Alt-↑)", () => edit({ op: "move", n: c.n, to: c.n - 1 }), c.n === 1],
+    ["move later", "down", "Swap this clip with the one after it (Alt-↓)", () => edit({ op: "move", n: c.n, to: c.n + 1 }), c.n === cur().clips.length],
+    ["delete", "del", "Remove this clip from the edit (Delete). Undo brings it back", () => edit({ op: "delete", n: c.n }), cur().clips.length === 1, "del"],
   ];
   menu.innerHTML = `<div class="mh">clip ${c.n} · ${esc(c.text).slice(0, 28)}</div>`;
-  for (const [label, tip, fn, off, cls] of items) {
+  for (const [label, g, tip, fn, off, cls] of items) {
     const b = document.createElement("button");
-    b.textContent = label; b.title = tip; b.disabled = !!off; if (cls) b.className = cls;
+    b.innerHTML = ico(g) + `<span>${esc(label)}</span>`; b.title = tip; b.disabled = !!off; if (cls) b.className = cls;
     b.onclick = () => { closeMenu(); fn(); };
     menu.appendChild(b);
   }
@@ -384,7 +423,7 @@ function renderNotes() {
   $("items").innerHTML = "";
   m.notes.forEach((n, i) => {
     const li = document.createElement("li");
-    li.innerHTML = `<b>n${i + 1}</b><span title="Jump to this note">${n.t.toFixed(2)}s${n.t1 != null ? "–" + n.t1.toFixed(2) + "s" : ""} ${esc(n.text)}</span><button title="Remove this note">✕</button>`;
+    li.innerHTML = `<b>n${i + 1}</b><span title="Jump to this note">${n.t.toFixed(2)}s${n.t1 != null ? "–" + n.t1.toFixed(2) + "s" : ""} ${esc(n.text)}</span><button title="Remove this note">${gb("close", "remove")}</button>`;
     li.querySelector("span").onclick = () => seek(n.t, true);
     li.querySelector("button").onclick = () => { m.notes.splice(i, 1); save(m); renderNotes(); draw(); };
     $("items").appendChild(li);
@@ -587,7 +626,7 @@ function renderClips() {
   ul.innerHTML = "";
   $("undo").disabled = !state?.editable || !state.undo;
   $("redo").disabled = !state?.editable || !state.redo;
-  $("edithint").textContent = state?.editable ? "Drag clips on the timeline, or use ✎ trim · ↑ ↓ move · ⧉ duplicate · ✕ delete. Changes save to the .otio and re-render." : "Read only: serve the .otio file to edit.";
+  $("edithint").textContent = state?.editable ? "Drag clips on the timeline, or use the row buttons: trim, move, duplicate, delete. Changes save to the .otio and re-render." : "Read only: serve the .otio file to edit.";
   if (!tr || tr.error) return;
   const now = clipAtT(tr, t);
   for (const c of tr.clips) {
@@ -597,7 +636,7 @@ function renderClips() {
     li.dataset.n = c.n;
     const mid = c.kind === "title" ? c.start + Math.min(c.dur * 0.6, c.dur - 0.05) : c.start + c.dur / 2;
     li.innerHTML = `<span class="grip" title="Reorder: drag this row up or down to move clip ${c.n} (touch: long-press, then drag)">≡</span><img class="th" alt="" draggable="false" src="/api/frame?name=${encodeURIComponent(tr.name)}&t=${mid.toFixed(3)}&w=160&v=${state.version}"><span class="k">${c.n}</span><span class="tx" title="Jump to clip ${c.n}">${esc(c.text)}</span><span class="d">${c.dur.toFixed(1)}s</span><span class="btns">` +
-      `<button ${ro ? "disabled" : ""} title="Trim: set exact start and length">✎</button><button ${ro || c.n === 1 ? "disabled" : ""} title="Move earlier">↑</button><button ${ro || last ? "disabled" : ""} title="Move later">↓</button><button ${ro ? "disabled" : ""} title="Duplicate: copy right after">⧉</button><button class="del" ${ro || tr.clips.length === 1 ? "disabled" : ""} title="Delete this clip (undo brings it back)">✕</button></span>`;
+      `<button ${ro ? "disabled" : ""} title="Trim: set exact start and length">${gb("trim", "trim")}</button><button ${ro || c.n === 1 ? "disabled" : ""} title="Move earlier">${gb("up", "move earlier")}</button><button ${ro || last ? "disabled" : ""} title="Move later">${gb("down", "move later")}</button><button ${ro ? "disabled" : ""} title="Duplicate: copy right after">${gb("dup", "duplicate")}</button><button class="del" ${ro || tr.clips.length === 1 ? "disabled" : ""} title="Delete this clip (undo brings it back)">${gb("del", "delete")}</button></span>`;
     const [tb, up, dn, dup, del] = li.querySelectorAll("button");
     tb.onclick = () => { trimOpen = trimOpen === c.n ? 0 : c.n; renderClips(); };
     li.querySelector(".tx").onclick = () => { selN = c.n; seek(c.start + Math.min(0.5, c.dur / 2), true); renderClips(); };
@@ -612,9 +651,9 @@ function renderClips() {
       row.className = "trim";
       const shot = c.kind === "shot";
       const strip = shot && c.srcDur > 0;
-      row.innerHTML = (strip ? `<div style="width:100%"><div class="strip" id="strip" title="Source filmstrip: drag the amber handles to set the in and out points, or drag the lit part to slide the clip through its source"></div><div class="striplbl"><span id="stripv0">0s</span><span id="striptxt"></span><span id="stripv1">${c.srcDur.toFixed(1)}s</span></div><div class="rowf" style="align-items:center"><button type="button" id="stripout" title="Zoom the filmstrip out to see more of the source (Ctrl-wheel or pinch on the strip also zoom)">−</button><span class="hint" id="stripzoom" title="How far the filmstrip is zoomed into the source"></span><button type="button" id="stripin" title="Zoom the filmstrip in around the clip for finer handle steps">＋</button></div></div>` : "") +
+      row.innerHTML = (strip ? `<div style="width:100%"><div class="strip" id="strip" title="Source filmstrip: drag the amber handles to set the in and out points, or drag the lit part to slide the clip through its source"></div><div class="striplbl"><span id="stripv0">0s</span><span id="striptxt"></span><span id="stripv1">${c.srcDur.toFixed(1)}s</span></div><div class="rowf" style="align-items:center"><button type="button" id="stripout" title="Zoom the filmstrip out to see more of the source (Ctrl-wheel or pinch on the strip also zoom)">${gb("zoomout", "zoom out")}</button><span class="hint" id="stripzoom" title="How far the filmstrip is zoomed into the source"></span><button type="button" id="stripin" title="Zoom the filmstrip in around the clip for finer handle steps">${gb("zoomin", "zoom in")}</button></div></div>` : "") +
         (shot ? `<label title="Where in the source media this clip starts">start ${stepper("tr-from", c.from ?? 0, 0.1, 0, "start in source")}</label>` : "") +
-        `<label title="How long the clip plays">length ${stepper("tr-dur", c.dur, 0.1, 1 / (tr.fps || 30), "clip length")}</label><button class="primary" title="Save this trim">apply</button>`;
+        `<label title="How long the clip plays">length ${stepper("tr-dur", c.dur, 0.1, 1 / (tr.fps || 30), "clip length")}</label><button class="primary" title="Save this trim">${gb("check", "apply")}</button>`;
       row.querySelector("button.primary").onclick = () => {
         const body = { op: "trim", n: c.n, dur: Number($("tr-dur").value) };
         if (shot) body.from = Number($("tr-from").value);
@@ -630,8 +669,8 @@ function renderClips() {
 
 // ---------------------------------------------------------------- −/+ steppers (instead of spinners)
 function stepper(id, v, step, min, what) {
-  return `<span class="step"><button type="button" data-step="-${step}" data-for="${id}" title="Decrease the ${what} by ${step}s">−</button>` +
-    `<input type="text" inputmode="decimal" id="${id}" value="${Number(v).toFixed(2)}" data-min="${min}" title="The ${what} in seconds"><button type="button" data-step="${step}" data-for="${id}" title="Increase the ${what} by ${step}s">+</button></span>`;
+  return `<span class="step"><button type="button" data-step="-${step}" data-for="${id}" title="Decrease the ${what} by ${step}s">${gb("minus", "less")}</button>` +
+    `<input type="text" inputmode="decimal" id="${id}" value="${Number(v).toFixed(2)}" data-min="${min}" title="The ${what} in seconds"><button type="button" data-step="${step}" data-for="${id}" title="Increase the ${what} by ${step}s">${gb("plus", "more")}</button></span>`;
 }
 function wireSteppers(root) {
   for (const b of root.querySelectorAll("button[data-step]")) b.onclick = () => {
@@ -744,7 +783,7 @@ function preview() {
   const src = `/api/mediafile?d=${encodeURIComponent(f.dir)}&f=${encodeURIComponent(f.name)}`;
   const still = /\.(png|jpe?g|gif)$/i.test(f.name);
   box.innerHTML = (still ? `<img alt="" src="${src}">` : `<video muted playsinline autoplay preload="auto" src="${src}"></video>`) +
-    `<div class="rowf"><span class="hint" style="flex:1">${esc(f.dir)}/${esc(f.name)}</span><button class="primary" id="addgo" title="Insert this file as a 3 s shot after clip ${at - 1 || "start"}" ${canEdit() ? "" : "disabled"}>insert after clip ${at - 1 || "start"}</button></div>`;
+    `<div class="rowf"><span class="hint" style="flex:1">${esc(f.dir)}/${esc(f.name)}</span><button class="primary" id="addgo" title="Insert this file as a 3 s shot after clip ${at - 1 || "start"}" ${canEdit() ? "" : "disabled"}>${ico("addclip")}<span>after ${at - 1 || "start"}</span></button></div>`;
   const v = box.querySelector("video");
   if (v) {
     // play a few seconds from 40% in, on a loop
@@ -888,19 +927,19 @@ function renderInspector() {
     <label class="fld" title="The big title text">text<input type="text" id="it-text" value="${esc(c.title ?? "")}" ${ro}></label>
     <label class="fld" title="Smaller line under the title; leave empty for none">sub line<input type="text" id="it-sub" value="${esc(c.sub ?? "")}" placeholder="(none)" ${ro}></label>
     <div class="rowf"><label class="fld" title="How long the title stays on screen">length (s)${stepper("it-dur", c.dur, 0.1, 0.1, "title length")}</label>
-    <button class="primary" id="it-apply" title="Save the title text, sub line and length" ${ro}>apply title</button></div></div>`;
+    <button class="primary" id="it-apply" title="Save the title text, sub line and length" ${ro}>${gb("check", "apply title")}</button></div></div>`;
   h += `<div class="sec"><h3>transition in</h3><div class="seg" id="it-trans">` +
     TRANS.map(([k, tip]) => `<button data-t="${k}" class="${k === ty ? "on" : ""}" title="${tip}${c.n === 1 && !FIRST_OK.includes(k) ? " (not on the first clip)" : ""}" ${ro || (c.n === 1 && !FIRST_OK.includes(k)) ? "disabled" : ""}>${k}</button>`).join("") + `</div>
     <div class="rowf">${ty === "cut" ? "" : `<label class="fld" title="Transition length in seconds">duration (s)${stepper("it-tdur", ty === c.in ? c.inDur : TDEF[ty], 0.05, 0.01, "transition length")}</label>`}
     <label class="fld" title="Side the new clip slides in from" style="${ty === "slide" ? "" : "display:none"}">from<select id="it-dir" ${ro}>${["left", "right", "up", "down"].map((d) => `<option ${d === (c.inDir ?? "left") ? "selected" : ""}>${d}</option>`).join("")}</select></label>
-    <button class="primary" id="it-tapply" title="Save the transition into this clip" ${ro}>apply transition</button></div></div>`;
+    <button class="primary" id="it-tapply" title="Save the transition into this clip" ${ro}>${gb("check", "apply transition")}</button></div></div>`;
   if (c.kind === "shot") {
     const mo = draftMotion?.n === c.n ? draftMotion.m : c.motion ?? "still";
     h += `<div class="sec"><h3>camera motion</h3><div class="seg" id="it-motion">` +
       [["auto", "auto motion", "A gentle Ken Burns move (slow zoom and drift), different for each clip; the default for images"], ["still", "still", "No camera motion"], ["custom", "custom", "Set the start and end framing yourself: drag the two rectangles"]]
         .map(([v, l, tip]) => `<button data-m="${v}" class="${mo === v ? "on" : ""}" title="${tip}" ${ro}>${l}</button>`).join("") + `</div>` +
       (mo === "custom" ? `<div class="kb" id="kb" title="Drag a rectangle to move that framing; drag its corner to zoom. Grey dashed = start, amber = end"><img alt="" draggable="false" onerror="if(!this.dataset.r){this.dataset.r=1;setTimeout(()=>{this.src+='&amp;r=1'},800)}" src="/api/srcframe?name=${encodeURIComponent(sel)}&n=${c.n}&t=${((c.from ?? 0) + 0.5).toFixed(2)}&w=480"><div class="kbr" data-r="0"><span>start</span><i data-c="0" title="Drag to zoom the start framing"></i></div><div class="kbr end" data-r="1"><span>end</span><i data-c="1" title="Drag to zoom the end framing"></i></div></div>
-        <button class="primary" id="it-mapply" title="Save this custom start and end framing" ${ro}>apply motion</button>` : "") + `</div>`;
+        <button class="primary" id="it-mapply" title="Save this custom start and end framing" ${ro}>${gb("check", "apply motion")}</button>` : "") + `</div>`;
   }
   h += `<div class="sec"><h3>speed badge</h3><div class="seg" id="it-badge">` +
     [["", "off", "No badge"], ["1x", "1x", "Show a 1x badge in the top-right corner"], ["10x", "10x", "Show a 10x badge in the top-right corner (sped-up footage)"]]
@@ -979,12 +1018,12 @@ function renderMusic() {
     <div class="tracks">` +
     `<div class="trk"><button data-f="" class="pick ${pick === "" ? "on" : ""}" title="No music: pick this, then apply music to remove the track" ${ro}>none</button></div>` +
     audioFiles.map((f) => { const k = f.dir + "/" + f.name, on = prevKey === k;
-      return `<div class="trk${on ? " playing" : ""}"><button class="pv" data-k="${esc(k)}" title="${on ? "Stop preview: tap again to stop listening" : "Preview: listen to " + esc(f.name) + " here, without applying it"}">${on ? "■" : "▶"}</button>` +
-        `<button data-f="${esc(f.name)}" data-d="${esc(f.dir)}" class="pick ${pick === f.name ? "on" : ""}" title="Pick ${esc(f.name)}: then apply music to use it in the trailer" ${ro}>♪ ${esc(f.dir)}/${esc(f.name)}<span class="du">${f.dur ? fmtDur(f.dur) : ""}</span></button>` +
+      return `<div class="trk${on ? " playing" : ""}"><button class="pv" data-k="${esc(k)}" title="${on ? "Stop preview: tap again to stop listening" : "Preview: listen to " + esc(f.name) + " here, without applying it"}">${on ? gb("stop", "stop") : gb("play", "preview")}</button>` +
+        `<button data-f="${esc(f.name)}" data-d="${esc(f.dir)}" class="pick ${pick === f.name ? "on" : ""}" title="Pick ${esc(f.name)}: then apply music to use it in the trailer" ${ro}>${ico("music")} ${esc(f.dir)}/${esc(f.name)}<span class="du">${f.dur ? fmtDur(f.dur) : ""}</span></button>` +
         (on ? `<input type="range" class="pseek" id="m-seek" min="0" max="1000" value="${prev.duration ? Math.round((prev.currentTime / prev.duration) * 1000) : 0}" title="Preview position: drag to jump through the track">` : "") + `</div>`; }).join("") +
     (audioFiles.length ? "" : `<div class="hint">No audio files (wav, mp3, ogg, m4a) found in the media folders.</div>`) + `</div>
     <label class="fld" title="Music volume: 100% is as recorded">volume <span id="m-vl">${Math.round(vol * 100)}%</span><input type="range" id="m-vol" min="0" max="200" step="5" value="${Math.round(vol * 100)}" ${ro}></label>
-    <button class="primary" id="m-apply" title="Save the music track and volume" ${ro}>apply music</button>`;
+    <button class="primary" id="m-apply" title="Save the music track and volume" ${ro}>${gb("check", "apply music")}</button>`;
   for (const b of box.querySelectorAll(".tracks button.pick")) b.onclick = () => { musicPick = b.dataset.f; musicDir = b.dataset.d; renderMusic(); };
   for (const b of box.querySelectorAll(".tracks button.pv")) b.onclick = () => previewTrack(b.dataset.k);
   const sk = $("m-seek"); if (sk) sk.oninput = () => { if (prev.duration) prev.currentTime = (sk.value / 1000) * prev.duration; };
