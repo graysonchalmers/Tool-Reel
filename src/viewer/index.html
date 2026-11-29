@@ -26,6 +26,28 @@
   button svg.g { width: 16px; height: 16px; flex: none; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   #menu button, .tracks button { justify-content: flex-start; }
+  /* glyph-only buttons hug the glyph with a mouse; touch keeps the 40 px target */
+  @media (hover: hover) and (pointer: fine) {
+    button:has(> .sr) { min-width: 32px; min-height: 32px; width: 32px; height: 32px; padding: 0; }
+    #tabs button:has(> .sr) { width: auto; }
+    /* clip-row actions float over the row's right end on hover or selection, so rows stay one line */
+    #clips li:not(.trim) { flex-wrap: nowrap; position: relative; }
+    #clips li:not(.trim) .btns { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); padding-left: 10px; background: linear-gradient(90deg, transparent, var(--panel2) 10px); }
+    #clips li.on:not(.trim) .btns { background: linear-gradient(90deg, transparent, var(--sel) 10px); }
+    #clips li:not(.trim):not(:hover):not(.on) .btns { display: none; }
+  }
+  /* a muted hue per action, so each glyph reads at a glance; primary buttons keep the accent */
+  svg.g { color: var(--g, currentColor); }
+  svg.g[data-g=up], svg.g[data-g=down] { --g: #8fb4d9; }
+  svg.g[data-g=dup] { --g: #8fd1b8; }
+  svg.g[data-g=trim], svg.g[data-g=split] { --g: #d9b98f; }
+  svg.g[data-g=del] { --g: #e08a8a; }
+  svg.g[data-g=transition] { --g: #9ecfe0; } svg.g[data-g=badge] { --g: #e0c98f; }
+  svg.g[data-g=addclip], svg.g[data-g=upload] { --g: #9fd49f; }
+  svg.g[data-g=zoomin], svg.g[data-g=zoomout] { --g: #b4b4d9; }
+  svg.g[data-g=render] { --g: #e09ab8; } svg.g[data-g=send] { --g: #9fc3e8; }
+  svg.g[data-g=music], svg.g[data-g=sliders] { --g: #c9a3e0; } svg.g[data-g=notes] { --g: #e0c08f; } svg.g[data-g=report] { --g: #9fd4c4; }
+  button.primary svg.g, button:disabled svg.g { --g: currentColor; }
   .trk .pick { justify-content: flex-start; } .trk .pick .du { margin-left: auto; }
   /* Layout: player + timeline never scroll; only the lower/side panels do. */
   body { display: grid; height: 100dvh;
@@ -71,6 +93,7 @@
   #clips .btns { display: flex; gap: 6px; margin-left: auto; }
   #clips button { padding: 0; font-size: 14px; }
   #clips button.del:hover { border-color: var(--bad); color: var(--bad); }
+  #clips button.del:hover svg.g { --g: var(--bad); }
   #clips li.trim { flex-wrap: wrap; gap: 10px; background: var(--panel2); padding: 8px; }
   #clips li.trim label { display: flex; gap: 6px; align-items: center; color: var(--dim); }
   input[type=number] { width: 84px; min-height: 40px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; font: 14px var(--mono); padding: 4px 6px; }
