@@ -38,25 +38,47 @@ function seek(nt, exact, fast) {
   else showStill(fast);
   draw();
 }
+// Play intent, not vid.paused, is the truth: the proxy can be swapped or re-rendering at any moment.
+// (Old bug: toggle() called setShuttle(0), which paused, then read vid.paused === true and played again,
+// so "pause" restarted playback; and while the proxy re-rendered the button did nothing at all.)
+let wantPlay = false, stillPlay;
+const playLabel = () => { $("play").textContent = wantPlay ? "❚❚ pause" : "▶ play"; $("stage").classList.toggle("playing", wantPlay); };
+function startPlay() {
+  clearInterval(stillPlay); stillPlay = undefined;
+  const tr = cur(); if (!tr) return;
+  if (t >= tr.dur - 2 / tr.fps) t = 0;
+  if (ready()) {
+    vid.playbackRate = 1; vid.currentTime = t; $("stage").classList.remove("still");
+    vid.play().catch((e) => { if (e.name !== "AbortError") { wantPlay = false; playLabel(); } });
+  } else {
+    // still-frame mode (proxy re-rendering): step exact frames until the proxy is back
+    const t0 = performance.now(), s0 = t;
+    stillPlay = setInterval(() => { const tr = cur(); if (!tr) return; const nt = s0 + (performance.now() - t0) / 1000; if (nt >= tr.dur) { stopPlay(); return; } seek(nt, true, true); }, 120);
+  }
+}
+function stopPlay() { wantPlay = false; clearInterval(stillPlay); stillPlay = undefined; vid.pause(); playLabel(); if (!ready()) showStill(); }
 function toggle() {
-  if (!ready()) return;
-  setShuttle(0);
-  if (vid.paused) { vid.playbackRate = 1; vid.currentTime = t; $("stage").classList.remove("still"); vid.play(); } else vid.pause();
+  if (!cur()) return;
+  clearInterval(revTimer); shuttle = 0;
+  if (wantPlay) stopPlay(); else { wantPlay = true; playLabel(); startPlay(); }
 }
 vid.ontimeupdate = () => { if (!vid.paused) { t = vid.currentTime; draw(); } };
-vid.onplay = () => ($("play").textContent = "❚❚ pause");
-vid.onpause = () => ($("play").textContent = "▶ play");
+vid.onended = () => stopPlay();
 $("play").onclick = toggle;
+$("stage").addEventListener("click", (e) => { if (e.target.closest("button, a, input, .chip")) return; toggle(); });   // tap the picture = play/pause
+// Space on a focused button would also "click" it on keyup and toggle twice
+addEventListener("keyup", (e) => { if (e.key === " " && e.target.tagName === "BUTTON") e.preventDefault(); });
 
 // J/K/L shuttle: L plays forward (again = faster), J plays backward (stepped stills), K stops.
 let shuttle = 0, revTimer;
 function setShuttle(s) {
   shuttle = s; clearInterval(revTimer);
-  if (s > 0 && ready()) { vid.playbackRate = s; vid.currentTime = t; $("stage").classList.remove("still"); vid.play(); }
+  if (s > 0 && ready()) { wantPlay = true; playLabel(); vid.playbackRate = s; vid.currentTime = t; $("stage").classList.remove("still"); vid.play().catch(() => {}); }
+  else if (s > 0) { if (!wantPlay) toggle(); }
   else if (s < 0) {
-    vid.pause();
+    if (wantPlay) stopPlay(); vid.pause();
     revTimer = setInterval(() => { if (t <= 0) return setShuttle(0); seek(t + s * 0.1, !ready()); }, 100);
-  } else vid.pause();
+  } else if (wantPlay) stopPlay(); else vid.pause();
 }
 
 // ---------------------------------------------------------------- timeline: view, zoom, thumbnails
@@ -229,7 +251,7 @@ cv.addEventListener("pointerdown", (e) => {
   }
   if (e.button === 2) return;
   const h = hit(e.offsetX, e.offsetY, e.pointerType === "touch");
-  vid.pause(); setShuttle(0);
+  setShuttle(0); if (wantPlay) stopPlay();
   if (h && canEdit()) {
     selN = h.c.n; renderClips();
     if (h.edge) drag = { kind: "trim", c: h.c, edge: h.edge, s0: h.c.start, s1: h.c.start + h.c.dur, x: e.offsetX };
@@ -391,14 +413,14 @@ addEventListener("keydown", (e) => {
     const c = selected(); if (!c || !canEdit()) return;
     const to = c.n + (e.key === "ArrowUp" ? -1 : 1);
     if (to >= 1 && to <= tr.clips.length) { selN = to; edit({ op: "move", n: c.n, to }); }
-  } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") { vid.pause(); setShuttle(0); seek(Math.round(t * tr.fps) / tr.fps + (e.key === "ArrowRight" ? 1 : -1) / tr.fps, true); }
+  } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") { setShuttle(0); if (wantPlay) stopPlay(); seek(Math.round(t * tr.fps) / tr.fps + (e.key === "ArrowRight" ? 1 : -1) / tr.fps, true); }
   else if (e.key === "." || e.key === ",") {
-    vid.pause();
+    if (wantPlay) stopPlay();
     const starts = tr.clips.map((c) => c.start);
     const nt = e.key === "." ? starts.find((s) => s > t + 1e-3) : [...starts].reverse().find((s) => s < t - 1e-3);
     if (nt !== undefined) seek(nt, true);
   } else if (k === "l") setShuttle(shuttle > 0 ? Math.min(8, shuttle * 2) : 1);
-  else if (k === "k") setShuttle(0);
+  else if (k === "k") { if (shuttle) setShuttle(0); else toggle(); }
   else if (k === "j") setShuttle(shuttle < 0 ? Math.max(-8, shuttle * 2) : -1);
   else if ((k === "i" || k === "o") && canEdit()) {
     // trim the clip under the playhead so it starts (I) or ends (O) here
@@ -473,7 +495,7 @@ $("toastx").onclick = () => $("toast").classList.remove("open");
 $("toastundo").onclick = () => undo();
 $("toastredo").onclick = () => redo();
 async function post(path, body) {
-  vid.pause(); setShuttle(0);
+  clearInterval(revTimer); shuttle = 0;   // playback carries on through the rebuild (stills, then the new proxy)
   const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) toast(`${path === "/api/edit" ? "edit" : path.slice(5)} failed: ${j.error ?? r.status}`, { bad: true });
@@ -521,7 +543,45 @@ $("undo").onclick = undo;
 $("redo").onclick = redo;
 
 // ---------------------------------------------------------------- inspector: clip rows (button fallback)
+// Drag a clip row to reorder: by the ≡ grip at once (mouse or touch), or a touch long-press anywhere on the row.
+let rowDragging;
+function rowDrag(e, c, li) {
+  if (e.button > 0 || e.target.closest("button")) return;
+  const grip = !!e.target.closest(".grip"), touch = e.pointerType !== "mouse";
+  if (!grip && !touch) return;
+  const ul = $("clips"), d = { c, y0: e.clientY, on: false, to: 0 };
+  const line = $("clipline") || Object.assign(document.createElement("div"), { id: "clipline" });
+  const begin = () => { d.on = true; rowDragging = d; li.classList.add("dragging"); document.body.classList.add("rowdrag"); ul.appendChild(line); place(d.y); };
+  const place = (y) => {
+    const rows = [...ul.querySelectorAll("li[data-n]")];
+    let k = rows.length + 1; for (const r of rows) { const q = r.getBoundingClientRect(); if (y < q.top + q.height / 2) { k = Number(r.dataset.n); break; } }
+    d.to = k;
+    const ref = rows.find((r) => Number(r.dataset.n) === k), ub = ul.getBoundingClientRect();
+    const top = ref ? ref.getBoundingClientRect().top : rows.at(-1).getBoundingClientRect().bottom;
+    line.style.top = top - ub.top + ul.scrollTop - 1 + "px"; line.style.display = "block";
+  };
+  d.y = e.clientY;
+  const timer = !grip ? setTimeout(() => begin(), 420) : undefined;
+  const mv = (ev) => {
+    d.y = ev.clientY;
+    if (!d.on) { if (grip && Math.abs(ev.clientY - d.y0) > 4) begin(); else if (!grip && Math.abs(ev.clientY - d.y0) > 8) end(); return; }
+    ev.preventDefault(); place(ev.clientY);
+  };
+  const stopScroll = (ev) => { if (d.on) ev.preventDefault(); };
+  const end = (ev) => {
+    clearTimeout(timer); removeEventListener("pointermove", mv); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); removeEventListener("touchmove", stopScroll);
+    if (!d.on) return;
+    li.classList.remove("dragging"); document.body.classList.remove("rowdrag"); line.style.display = "none";
+    setTimeout(() => { if (rowDragging === d) rowDragging = undefined; }, 0);
+    if (ev?.type !== "pointerup") return;
+    const to = d.to > c.n ? d.to - 1 : d.to;
+    if (to !== c.n && to >= 1) { selN = to; edit({ op: "move", n: c.n, to }); }
+  };
+  addEventListener("pointermove", mv, { passive: false }); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+  addEventListener("touchmove", stopScroll, { passive: false });
+}
 function renderClips() {
+  if (rowDragging) return;   // the list is being dragged: rebuild after the drop
   renderInspector(); renderMusic();
   const tr = cur(), ul = $("clips");
   ul.innerHTML = "";
@@ -534,7 +594,9 @@ function renderClips() {
     const li = document.createElement("li");
     if ((selN || now?.n) === c.n) li.className = "on";
     const last = c.n === tr.clips.length, ro = !state.editable;
-    li.innerHTML = `<span class="k">${c.n}</span><span class="tx" title="Jump to clip ${c.n}">${esc(c.text)}</span><span class="d">${c.dur.toFixed(1)}s</span><span class="btns">` +
+    li.dataset.n = c.n;
+    const mid = c.kind === "title" ? c.start + Math.min(c.dur * 0.6, c.dur - 0.05) : c.start + c.dur / 2;
+    li.innerHTML = `<span class="grip" title="Reorder: drag this row up or down to move clip ${c.n} (touch: long-press, then drag)">≡</span><img class="th" alt="" draggable="false" src="/api/frame?name=${encodeURIComponent(tr.name)}&t=${mid.toFixed(3)}&w=160&v=${state.version}"><span class="k">${c.n}</span><span class="tx" title="Jump to clip ${c.n}">${esc(c.text)}</span><span class="d">${c.dur.toFixed(1)}s</span><span class="btns">` +
       `<button ${ro ? "disabled" : ""} title="Trim: set exact start and length">✎</button><button ${ro || c.n === 1 ? "disabled" : ""} title="Move earlier">↑</button><button ${ro || last ? "disabled" : ""} title="Move later">↓</button><button ${ro ? "disabled" : ""} title="Duplicate: copy right after">⧉</button><button class="del" ${ro || tr.clips.length === 1 ? "disabled" : ""} title="Delete this clip (undo brings it back)">✕</button></span>`;
     const [tb, up, dn, dup, del] = li.querySelectorAll("button");
     tb.onclick = () => { trimOpen = trimOpen === c.n ? 0 : c.n; renderClips(); };
@@ -543,6 +605,7 @@ function renderClips() {
     dn.onclick = () => edit({ op: "move", n: c.n, to: c.n + 1 });
     dup.onclick = () => edit({ op: "duplicate", n: c.n });
     del.onclick = () => edit({ op: "delete", n: c.n });
+    if (!ro) li.addEventListener("pointerdown", (e) => rowDrag(e, c, li));
     ul.appendChild(li);
     if (trimOpen === c.n) {
       const row = document.createElement("li");
@@ -914,12 +977,17 @@ function renderMusic() {
   const vol = tr.musicVol ?? 1;
   box.innerHTML = `<h3>music</h3><div class="hint" style="margin-bottom:8px">Now: ${tr.musicSrc ? esc(tr.musicSrc) + " at " + Math.round(vol * 100) + "%" : "no music"}</div>
     <div class="tracks">` +
-    `<button data-f="" class="${pick === "" ? "on" : ""}" title="No music track" ${ro}>none</button>` +
-    audioFiles.map((f) => `<button data-f="${esc(f.name)}" data-d="${esc(f.dir)}" class="${pick === f.name ? "on" : ""}" title="Use ${esc(f.name)} as the trailer's music" ${ro}>♪ ${esc(f.dir)}/${esc(f.name)}</button>`).join("") +
+    `<div class="trk"><button data-f="" class="pick ${pick === "" ? "on" : ""}" title="No music: pick this, then apply music to remove the track" ${ro}>none</button></div>` +
+    audioFiles.map((f) => { const k = f.dir + "/" + f.name, on = prevKey === k;
+      return `<div class="trk${on ? " playing" : ""}"><button class="pv" data-k="${esc(k)}" title="${on ? "Stop preview: tap again to stop listening" : "Preview: listen to " + esc(f.name) + " here, without applying it"}">${on ? "■" : "▶"}</button>` +
+        `<button data-f="${esc(f.name)}" data-d="${esc(f.dir)}" class="pick ${pick === f.name ? "on" : ""}" title="Pick ${esc(f.name)}: then apply music to use it in the trailer" ${ro}>♪ ${esc(f.dir)}/${esc(f.name)}<span class="du">${f.dur ? fmtDur(f.dur) : ""}</span></button>` +
+        (on ? `<input type="range" class="pseek" id="m-seek" min="0" max="1000" value="${prev.duration ? Math.round((prev.currentTime / prev.duration) * 1000) : 0}" title="Preview position: drag to jump through the track">` : "") + `</div>`; }).join("") +
     (audioFiles.length ? "" : `<div class="hint">No audio files (wav, mp3, ogg, m4a) found in the media folders.</div>`) + `</div>
     <label class="fld" title="Music volume: 100% is as recorded">volume <span id="m-vl">${Math.round(vol * 100)}%</span><input type="range" id="m-vol" min="0" max="200" step="5" value="${Math.round(vol * 100)}" ${ro}></label>
     <button class="primary" id="m-apply" title="Save the music track and volume" ${ro}>apply music</button>`;
-  for (const b of box.querySelectorAll(".tracks button")) b.onclick = () => { musicPick = b.dataset.f; musicDir = b.dataset.d; renderMusic(); };
+  for (const b of box.querySelectorAll(".tracks button.pick")) b.onclick = () => { musicPick = b.dataset.f; musicDir = b.dataset.d; renderMusic(); };
+  for (const b of box.querySelectorAll(".tracks button.pv")) b.onclick = () => previewTrack(b.dataset.k);
+  const sk = $("m-seek"); if (sk) sk.oninput = () => { if (prev.duration) prev.currentTime = (sk.value / 1000) * prev.duration; };
   $("m-vol").oninput = () => ($("m-vl").textContent = $("m-vol").value + "%");
   $("m-apply").onclick = () => {
     const v = Number($("m-vol").value) / 100;
@@ -931,6 +999,19 @@ function renderMusic() {
   };
 }
 let musicDir;
+// One preview at a time, played in the browser; Apply stays separate.
+const prev = new Audio(); prev.preload = "none";
+let prevKey = "";
+const fmtDur = (d) => `${Math.floor(d / 60)}:${String(Math.round(d % 60)).padStart(2, "0")}`;
+function previewTrack(k) {
+  if (prevKey === k) { prev.pause(); prevKey = ""; renderMusic(); return; }
+  const i = k.indexOf("/"), d = k.slice(0, i), f = k.slice(i + 1);
+  prev.src = `/api/mediafile?d=${encodeURIComponent(d)}&f=${encodeURIComponent(f)}`; prevKey = k;
+  prev.play().catch(() => { prevKey = ""; renderMusic(); });
+  renderMusic();
+}
+prev.onended = () => { prevKey = ""; renderMusic(); };
+prev.ontimeupdate = () => { const sk = $("m-seek"); if (sk && document.activeElement !== sk && prev.duration) sk.value = Math.round((prev.currentTime / prev.duration) * 1000); };
 
 // ---------------------------------------------------------------- build events
 function update() {
@@ -952,8 +1033,8 @@ function update() {
   if (p.state === "ready" && proxyKey !== k) {
     proxyKey = k;
     vid.src = `/api/proxy?name=${encodeURIComponent(tr.name)}&v=${p.version}`;
-    vid.onloadeddata = () => { vid.currentTime = t; $("stage").classList.remove("still"); };
-  } else if (p.state !== "ready") { vid.pause(); showStill(); }
+    vid.onloadeddata = () => { vid.currentTime = t; $("stage").classList.remove("still"); if (wantPlay) startPlay(); };
+  } else if (p.state !== "ready") { vid.pause(); if (wantPlay && !stillPlay) startPlay(); else if (!wantPlay) showStill(); }
   if (t > tr.dur) t = Math.max(0, tr.dur - 1 / tr.fps);
   chip(); renderFull();
   clampView();
@@ -979,3 +1060,64 @@ es.addEventListener("build", (e) => {
 es.onerror = () => { $("status").textContent = "disconnected"; $("status").className = "pill bad"; };
 // for proof scripts
 window.reelViewer = { openMenuAt: (n) => { const c = cur()?.clips.find((c) => c.n === n); if (c) { const r = cv.getBoundingClientRect(); selN = n; draw(); openMenu(c, r.left + xOf(c.start + c.dur / 2), r.top + CY); } } };
+
+// ---------------------------------------------------------------- tooltips
+// One custom tooltip for everything that has a title: a bold heading and one how-to line, shown 300 ms
+// after hover, at once on keyboard focus, and on touch long-press. The native title is moved to data-tip
+// so the slow browser tooltip never doubles it. The timeline canvas describes the clip under the pointer.
+const tipBox = Object.assign(document.createElement("div"), { id: "tip" });
+tipBox.setAttribute("role", "tooltip"); document.body.appendChild(tipBox);
+let tipEl, tipTimer, tipHideTimer, lpTimer, lpShown = false, tipXY;
+const tipOf = (n) => n?.closest?.("[title], [data-tip]");
+function tipText(el) {
+  if (el.hasAttribute("title")) { if (el.title) el.dataset.tip = el.title; el.removeAttribute("title"); }
+  return el.dataset.tip || "";
+}
+function tipParts(s) {
+  const m = /^(.{2,64}?)(?::\s+|\.\s+|\s+—\s+)(.+)$/s.exec(s);
+  return m ? [m[1], m[2]] : [s, ""];
+}
+function showTip(el, xy) {
+  const s = tipText(el); if (!s) return hideTip();
+  const [h, b] = tipParts(s);
+  tipBox.innerHTML = `<b>${esc(h)}</b>${b ? `<span>${esc(b)}</span>` : ""}`;
+  tipEl = el; tipXY = xy;
+  const r = xy ? { left: xy[0] - 1, right: xy[0] + 1, top: xy[1] - 12, bottom: xy[1] + 12 } : el.getBoundingClientRect();
+  const w = tipBox.offsetWidth, hh = tipBox.offsetHeight, vw = innerWidth, vh = innerHeight;
+  let x = (r.left + r.right) / 2 - w / 2, y = r.bottom + 8;
+  if (y + hh > vh - 8) y = r.top - hh - 8;
+  x = Math.max(8, Math.min(vw - w - 8, x)); y = Math.max(8, Math.min(vh - hh - 8, y));
+  tipBox.style.left = x + "px"; tipBox.style.top = y + "px";
+  tipBox.classList.add("on");
+}
+setInterval(() => { if (tipEl && !tipEl.isConnected) hideTip(); }, 250);   // its element was re-rendered away
+function hideTip() { clearTimeout(tipTimer); clearTimeout(tipHideTimer); tipBox.classList.remove("on"); tipEl = undefined; }
+addEventListener("pointerover", (e) => {
+  if (e.pointerType !== "mouse") return;
+  const el = tipOf(e.target); if (el === tipEl) return;
+  hideTip(); if (!el) return;
+  tipText(el); tipEl = el;
+  tipTimer = setTimeout(() => showTip(el, el === cv ? tipXY : undefined), 300);
+});
+addEventListener("pointerout", (e) => { if (e.pointerType === "mouse" && tipEl && !tipEl.contains(e.relatedTarget)) hideTip(); });
+addEventListener("focusin", (e) => { const el = tipOf(e.target); if (el && e.target.matches(":focus-visible")) showTip(el); });
+addEventListener("focusout", () => { if (!lpShown) hideTip(); });
+addEventListener("scroll", hideTip, true);
+addEventListener("keydown", (e) => { if (e.key === "Escape") hideTip(); });
+addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "mouse") { hideTip(); return; }
+  const el = tipOf(e.target); clearTimeout(lpTimer); lpShown = false; if (!el) return;
+  const x0 = e.clientX, y0 = e.clientY;
+  lpTimer = setTimeout(() => { lpShown = true; showTip(el, el === cv ? [x0, y0] : undefined); tipHideTimer = setTimeout(hideTip, 2500); }, 500);
+  const cancel = (ev) => { if (ev.type !== "pointermove" || Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) { clearTimeout(lpTimer); removeEventListener("pointermove", cancel); removeEventListener("pointerup", cancel); removeEventListener("pointercancel", cancel); } };
+  addEventListener("pointermove", cancel); addEventListener("pointerup", cancel); addEventListener("pointercancel", cancel);
+}, true);
+// a long-press that showed a tooltip is not also a tap
+addEventListener("click", (e) => { if (lpShown) { lpShown = false; e.preventDefault(); e.stopPropagation(); } }, true);
+cv.addEventListener("pointermove", (e) => {
+  if (e.pointerType !== "mouse") return;
+  const h = hit(e.offsetX, e.offsetY);
+  const s = h ? (h.edge ? `Trim clip ${h.c.n}: drag this edge to change where it ${h.edge === "left" ? "starts" : "ends"}` : `Clip ${h.c.n} · ${h.c.text.slice(0, 40)}: click to select, drag to move, right-click for more`) : "Timeline: click to move the playhead, drag a clip to reorder, Ctrl-wheel or pinch to zoom";
+  tipXY = [e.clientX, e.clientY];
+  if (cv.dataset.tip !== s) { cv.dataset.tip = s; if (tipEl === cv && tipBox.classList.contains("on")) showTip(cv, tipXY); }
+});

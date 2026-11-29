@@ -89,6 +89,22 @@
   .tracks { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
   .tracks button { text-align: left; font-weight: 500; }
   .tracks button.on { border-color: var(--accent); color: var(--accent); }
+  .trk { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .trk .pick { flex: 1; min-width: 0; min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 8px; overflow: hidden; }
+  .trk .pv { width: 40px; height: 40px; flex: none; padding: 0; display: flex; align-items: center; justify-content: center; }
+  .trk.playing .pv { border-color: #d0d0d0; }
+  .trk .du { color: var(--dim); font: 11px var(--mono); flex: none; }
+  .trk .pseek { flex: 1 1 100%; accent-color: #d0d0d0; height: 28px; }
+  #clips { position: relative; }
+  #clips .grip { width: 28px; min-height: 40px; display: flex; align-items: center; justify-content: center; color: var(--dim); cursor: grab; touch-action: none; font-size: 16px; }
+  #clips .th { width: 64px; height: 36px; object-fit: cover; border-radius: 4px; background: #000; flex: none; }
+  #clips li.dragging { opacity: .45; }
+  #clipline { position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); box-shadow: 0 0 6px var(--accent); pointer-events: none; display: none; z-index: 5; }
+  body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+  #tip { position: fixed; z-index: 100; max-width: min(300px, calc(100vw - 16px)); padding: 7px 10px; background: #2b2b2b; border: 1px solid #4a4a4a; border-radius: 8px; box-shadow: 0 8px 24px #000b; color: #e6e6e6; font: 12px/1.35 system-ui, sans-serif; pointer-events: none; opacity: 0; transform: translateY(2px); transition: opacity .12s, transform .12s; }
+  #tip.on { opacity: 1; transform: none; }
+  #tip b { display: block; font-weight: 650; color: #fff; }
+  #tip span { display: block; color: #bdbdbd; margin-top: 2px; }
   #rchip { position: absolute; top: 10px; left: 10px; display: none; padding: 4px 10px; border-radius: 99px; background: #000000b3; border: 1px solid #4a4a4a; color: #e6e6e6; font: 600 12px var(--mono); }
   #rchip.on { display: block; }
   #fullinfo a { color: var(--text); text-decoration: underline; margin-left: 6px; }
@@ -183,7 +199,7 @@
 </section>
 <section id="tlwrap">
   <div id="bar">
-    <button class="primary" id="play" title="Play / pause (Space). J/K/L shuttle on a keyboard">▶ play</button>
+    <button class="primary" id="play" title="Play / pause: Space or K toggles, or tap the picture. J plays backward, L forward (press again for faster)">▶ play</button>
     <span id="time" title="Playhead time and frame">0.00s</span>
     <button id="undo" title="Undo the last edit (Ctrl/Cmd-Z)">↶</button>
     <button id="redo" title="Redo the edit you just undid (Shift-Ctrl/Cmd-Z)">↷</button>
