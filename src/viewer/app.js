@@ -586,8 +586,10 @@ async function edit(body, msg) {
     toast(msg ?? opText(body), { undo: true });
   }
 }
-async function undo() { const j = state?.undo && (await post("/api/undo")); if (j) toast("undone", { redo: true, undo: j.undo > 0 }); }
-async function redo() { if (state?.redo && (await post("/api/redo"))) toast("redone", { undo: true }); }
+// undo/redo wait for edits still in flight, so they reverse the edit the user just made, in order
+const idle = () => new Promise((r) => { const w = () => (pending ? setTimeout(w, 80) : r()); w(); });
+async function undo() { await idle(); const j = state?.undo && (await post("/api/undo")); if (j) toast("undone", { redo: true, undo: j.undo > 0 }); }
+async function redo() { await idle(); if (state?.redo && (await post("/api/redo"))) toast("redone", { undo: true }); }
 $("undo").onclick = undo;
 $("redo").onclick = redo;
 
@@ -665,7 +667,7 @@ function renderClips() {
         (shot ? `<label title="Where in the source media this clip starts">start ${stepper("tr-from", c.from ?? 0, 0.1, 0, "start in source")}</label>` : "") +
         `<label title="How long the clip plays">length ${stepper("tr-dur", c.dur, 0.1, 1 / (tr.fps || 30), "clip length")}</label><button class="primary" title="Save this trim">${gb("check", "apply")}</button>`;
       row.querySelector("button.primary").onclick = () => {
-        const body = { op: "trim", n: c.n, dur: Number($("tr-dur").value) };
+        const body = { op: "trim", n: c.n, dur: Math.max(1 / (tr.fps || 30), Number($("tr-dur").value) || c.dur) };
         if (shot) body.from = Number($("tr-from").value);
         trimOpen = 0;
         edit(body);
@@ -1046,7 +1048,7 @@ function renderMusic() {
         `<button data-f="${esc(f.name)}" data-d="${esc(f.dir)}" class="pick ${pick === f.name ? "on" : ""}" title="Pick ${esc(f.name)}: then apply music to use it in the trailer" ${ro}>${ico("music")} ${esc(f.dir)}/${esc(f.name)}<span class="du">${f.dur ? fmtDur(f.dur) : ""}</span></button>` +
         (on ? `<input type="range" class="pseek" id="m-seek" min="0" max="1000" value="${prev.duration ? Math.round((prev.currentTime / prev.duration) * 1000) : 0}" title="Preview position: drag to jump through the track">` : "") + `</div>`; }).join("") +
     (audioFiles.length ? "" : `<div class="hint">No audio files (wav, mp3, ogg, m4a) found in the media folders.</div>`) + `</div>
-    <label class="fld" title="Music volume: 100% is as recorded">volume <span id="m-vl">${Math.round(vol * 100)}%</span><input type="range" id="m-vol" min="0" max="200" step="5" value="${Math.round(vol * 100)}" ${ro}></label>
+    <label class="fld" title="Music volume: 100% is as recorded">volume <span id="m-vl">${Math.round(vol * 100)}%</span><input type="range" id="m-vol" title="Music volume: 100% is as recorded" min="0" max="200" step="5" value="${Math.round(vol * 100)}" ${ro}></label>
     <button class="primary" id="m-apply" title="Save the music track and volume" ${ro}>${gb("check", "apply music")}</button>`;
   for (const b of box.querySelectorAll(".tracks button.pick")) b.onclick = () => { musicPick = b.dataset.f; musicDir = b.dataset.d; renderMusic(); };
   for (const b of box.querySelectorAll(".tracks button.pv")) b.onclick = () => previewTrack(b.dataset.k);
@@ -1197,11 +1199,12 @@ function panel(cls, on) {
 for (const c of ["nobin", "noside"]) { let v = ""; try { v = localStorage.getItem("reel." + c); } catch {} if (v) panel(c, true); }
 $("tbin").onclick = () => panel("nobin"); $("tside").onclick = () => panel("noside");
 function fullScreen() {
+  if (document.body.classList.contains("fakefs")) return document.body.classList.remove("fakefs");
   const st = $("stage"), d = document;
   if (d.fullscreenElement || d.webkitFullscreenElement) return (d.exitFullscreen || d.webkitExitFullscreen).call(d);
   if (st.requestFullscreen) st.requestFullscreen().catch(() => {});
   else if (st.webkitRequestFullscreen) st.webkitRequestFullscreen();
-  else if (vid.webkitEnterFullscreen) vid.webkitEnterFullscreen();   // iPhone: video-only full screen
+  else { try { vid.webkitEnterFullscreen(); } catch { document.body.classList.toggle("fakefs"); } }   // iPhone: video-only full screen; no metadata yet -> fill the window instead
 }
 $("fs").onclick = fullScreen;
 addEventListener("keydown", (e) => {
@@ -1219,6 +1222,6 @@ addEventListener("pointerdown", (e) => { if (!$("aboutpop").contains(e.target) &
 addEventListener("keydown", (e) => {
   if (/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey) return;
   if (e.key === "?") pop("keysheet", !$("keysheet").classList.contains("open"));
-  else if (e.key === "Escape") { pop("keysheet", false); pop("aboutpop", false); }
+  else if (e.key === "Escape") { pop("keysheet", false); pop("aboutpop", false); document.body.classList.remove("fakefs"); }
   else if (e.key === "0") zoomFit();
 });
